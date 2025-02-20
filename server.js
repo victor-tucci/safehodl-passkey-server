@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import bodyParser from 'body-parser';
 import authRoutes from './routes/authRoutes.js';
+import mobileRoutes from './routes/mobileRoutes.js';
 
 dotenv.config();
 
@@ -14,6 +15,7 @@ app.use(cors({
 app.use(bodyParser.json());
 
 app.use('/api/auth', authRoutes);
+app.use('/.well-known', mobileRoutes);
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

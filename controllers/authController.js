@@ -11,7 +11,6 @@ export const signup = async (req, res) => {
         // Convert hex string to Buffer (removing "0x" prefix)
         const pubkeyX = Buffer.from(X.slice(2), 'hex');
         const pubkeyY = Buffer.from(Y.slice(2), 'hex');
-        console.log(pubkeyX, pubkeyY);
 
         await createUser(name, rawId, pubkeyX, pubkeyY);
 

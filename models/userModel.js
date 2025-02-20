@@ -2,7 +2,6 @@ import connection from '../config/db.js';
 
 export const findUserByRawId = async (rawId) => {
     const [rows] = await connection.execute('SELECT * FROM users WHERE rawId = ?', [rawId]);
-    console.log({rows});
     return rows[0];
 };
 
