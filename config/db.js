@@ -3,12 +3,15 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const connection = await mysql.createConnection({
+const pool = mysql.createPool({
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASS || '',
-    database: process.env.DB_NAME || 'testDB'
+    database: process.env.DB_NAME || 'testDB',
+    waitForConnections: true,
+    connectionLimit: 50,  // Adjust based on load (try 50-100)
+    queueLimit: 0,        // 0 means no limit on queued queries
 });
 
 console.log('Connected to MySQL!');
-export default connection;
+export default pool;
