@@ -17,3 +17,26 @@ npm start
     UNIQUE KEY (pubkeyX(64)),UNIQUE KEY (pubkeyY(64))
     );
 ```
+
+```
+CREATE TABLE tokens (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    current_price DECIMAL(18, 8) NOT NULL,
+    image_url VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY unique_symbol (symbol)
+);
+```
+
+```
+CREATE TABLE gas_tokens(
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    symbol VARCHAR(20) NOT NULL,
+    network VARCHAR(50) NOT NULL,
+    is_active TINYINT(1) DEFAULT ed_at TIM_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIESTAMP ON UPDATE CURRENT_TIMESTAMP);
+```
