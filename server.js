@@ -5,6 +5,8 @@ import bodyParser from 'body-parser';
 import authRoutes from './routes/authRoutes.js';
 import priceRoutes from './routes/priceRoutes.js';
 import mobileRoutes from './routes/mobileRoutes.js';
+import chainListRoutes from './routes/chainListRoutes.js';
+import beldexCallbackRouter from './routes/beldexCallback.js';
 import gastokenRoutes from './routes/gastokenRoutes.js';
 import { fetchCoinMarkets } from './controllers/priceController.js';
 
@@ -17,10 +19,13 @@ app.use(cors({
 }));
 app.use(bodyParser.json());
 
+app.use('/api/chains', chainListRoutes);
+app.use(beldexCallbackRouter);
 app.use('/api/auth', authRoutes);
 app.use('/api/prices', priceRoutes);
 app.use('/api/tokens', gastokenRoutes);
 app.use('/.well-known', mobileRoutes);
+
 
 // Initial fetch
 fetchCoinMarkets();
