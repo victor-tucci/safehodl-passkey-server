@@ -1,0 +1,188 @@
+# SafeHodl Passkey Server API Documentation
+
+Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
+
+## Authentication (`/api/auth`)
+
+### Register User
+Register a new user with their passkey credentials.
+
+**Endpoint:** `POST /api/auth/register`
+
+**Request Body:**
+```json
+{
+  "name": "User Name",
+  "rawId": "Credential_ID_String",
+  "X": "0xPublic_Key_X_Coordinate_Hex",
+  "Y": "0xPublic_Key_Y_Coordinate_Hex"
+}
+```
+
+**Response (201 Created):**
+```json
+{
+  "message": "User registered successfully",
+  "rawId": "Credential_ID_String"
+}
+```
+
+**Response (400 Bad Request):**
+```json
+{
+  "message": "User already exists"
+}
+```
+
+---
+
+### Login User
+Authenticate a user using their credential ID.
+
+**Endpoint:** `POST /api/auth/login`
+
+**Request Body:**
+```json
+{
+  "rawId": "Credential_ID_String"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "message": "Login successful",
+  "data": {
+    "name": "User Name",
+    "rawId": "Credential_ID_String",
+    "pubkeyX": "0xPublic_Key_X_Hex",
+    "pubkeyY": "0xPublic_Key_Y_Hex"
+  }
+}
+```
+
+**Response (400 Bad Request):**
+```json
+{
+  "message": "Invalid credentials"
+}
+```
+
+## Tokens & Market Data (`/api/tokens`)
+
+### Get Gas Tokens
+Get the gas token information for a specific network.
+
+**Endpoint:** `GET /api/tokens/gas/:network`
+
+**Parameters:**
+- `network`: Name of the network (e.g., `ethereum`, `polygon`)
+
+**Response (200 OK):**
+```json
+{
+  "gasToken": [
+    {
+      "network": "ethereum",
+      "symbol": "ETH",
+      ...
+    }
+  ]
+}
+```
+
+**Response (404 Not Found):**
+```json
+{
+  "message": "Gas token not found"
+}
+```
+
+---
+
+### Get Supported Symbols
+Get a list of all supported token symbols.
+
+**Endpoint:** `GET /api/tokens/`
+
+**Response (200 OK):**
+```json
+{
+  "symbols": ["ETH", "BTC", "USDT", ...]
+}
+```
+
+---
+
+### Get Wallet Balances
+Get token balances across supported chains for a given address.
+
+**Endpoint:** `GET /api/tokens/balances/:address`
+
+**Parameters:**
+- `address`: The wallet address to check.
+
+**Response (200 OK):**
+```json
+{
+  "rows": [
+    {
+      "Chain": "Ethereum",
+      "Symbol": "ETH",
+      "Balance": 1.5,
+      "Contract": "0x..."
+    },
+    ...
+  ]
+}
+```
+
+---
+
+### Get Token Metadata (Prices & Logos)
+Fetch current prices and logos for a list of tokens.
+
+**Endpoint:** `POST /api/tokens/metadata`
+
+**Request Body:**
+```json
+{
+  "userId": "optional_user_id",
+  "tokens": ["ETH", "BTC", "BDX"]
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "userId": "optional_user_id",
+  "metadata": [
+    {
+      "name": "Bitcoin",
+      "symbol": "BTC",
+      "price": 65000,
+      "image": "https://..."
+    },
+    ...
+  ],
+  "notFoundTokens": ["UNKNOWN_TOKEN"]
+}
+```
+
+## Mobile App Association (`/.well-known`)
+
+### Apple App Site Association
+Used for iOS Universal Links.
+
+**Endpoint:** `GET /.well-known/apple-app-site-association`
+
+**Response:** standard Apple JSON format.
+
+---
+
+### Android Asset Links
+Used for Android App Links.
+
+**Endpoint:** `GET /.well-known/assetlinks.json`
+
+**Response:** standard Android JSON format.
