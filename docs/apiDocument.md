@@ -2,6 +2,21 @@
 
 Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 
+## API Endpoints Summary
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| **POST** | `/api/auth/register` | Register a new user |
+| **POST** | `/api/auth/login` | Login user |
+| **GET** | `/api/tokens/gas/:network` | Get gas tokens for a network |
+| **GET** | `/api/tokens/` | Get list of supported symbols |
+| **GET** | `/api/tokens/balances/:address` | Get token balances across chains (Alchemy) |
+| **POST** | `/api/tokens/metadata` | Get token prices and logos |
+| **GET** | `/api/balance/:network/:address` | Get native wallet balance |
+| **GET** | `/api/balance/:network/:tokenAddress/:address` | Get ERC20 token balance |
+| **GET** | `/.well-known/apple-app-site-association` | iOS Universal Links association |
+| **GET** | `/.well-known/assetlinks.json` | Android App Links association |
+
 ## Authentication (`/api/auth`)
 
 ### Register User
