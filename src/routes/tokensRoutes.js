@@ -21,7 +21,7 @@ router.get('/balances/:address', async (req, res) => {
         const rows = await getMylist(address);
         res.status(200).json({ rows });
     } catch (error) {
-        logger.error('Error fetching my tokens list:', error.message);
+        logger.error('Error fetching my tokens list:' + error.message);
         res.status(500).json({ message: 'Internal server error' });
     }
 })

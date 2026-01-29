@@ -163,13 +163,75 @@ Fetch current prices and logos for a list of tokens.
       "price": 65000,
       "image": "https://..."
     },
-    ...
   ],
   "notFoundTokens": ["UNKNOWN_TOKEN"]
 }
 ```
 
-## Mobile App Association (`/.well-known`)
+
+## Wallet Balance (`/api/balance`)
+
+### Get Native Balance
+Get the native token balance for a specific network and address.
+
+**Endpoint:** `GET /api/balance/:network/:address`
+
+**Parameters:**
+- `network`: Name of the network (e.g., `ethereum`, `polygon`)
+- `address`: The wallet address to check.
+
+**Response (200 OK):**
+```json
+{
+  "balance": 1.23456
+}
+```
+
+**Response (400 Bad Request):**
+```json
+{
+  "error": "Invalid network"
+}
+```
+or
+```json
+{
+  "error": "Invalid address"
+}
+```
+
+---
+
+### Get ERC20 Token Balance
+Get the balance of a specific ERC20 token.
+
+**Endpoint:** `GET /api/balance/:network/:tokenAddress/:address`
+
+**Parameters:**
+- `network`: Name of the network.
+- `tokenAddress`: Contract address of the ERC20 token.
+- `address`: The wallet address to check.
+
+**Response (200 OK):**
+```json
+{
+  "balance": 1000.50
+}
+```
+
+**Response (400 Bad Request):**
+```json
+{
+  "error": "Invalid network"
+}
+```
+or
+```json
+{
+  "error": "Invalid address or contract address"
+}
+```
+
 
 ### Apple App Site Association
 Used for iOS Universal Links.

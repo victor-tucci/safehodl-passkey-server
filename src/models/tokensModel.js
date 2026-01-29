@@ -26,7 +26,7 @@ export async function storeCoinPrices(prices) {
         await Promise.all(queries);
         logger.success('Coin prices stored successfully');
     } catch (error) {
-        logger.error('Error storing coin prices:', error.message);
+        logger.error('Error storing coin prices:' + error.message);
     } finally {
         connection.release();
     }
@@ -39,7 +39,7 @@ export async function getSymbolsFromDB() {
         const [rows] = await connection.execute(query);
         return rows;
     } catch (error) {
-        logger.error('Error fetching symbols:', error.message);
+        logger.error('Error fetching symbols:' + error.message);
         return [];
     } finally {
         connection.release();

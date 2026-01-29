@@ -9,7 +9,7 @@ export async function getGasTokens(network) {
         const [rows] = await connection.execute(query, [network]);
         return rows;
     } catch (error) {
-        logger.error('Error fetching gas tokens:', error.message);
+        logger.error('Error fetching gas tokens:' + error.message);
         return [];
     } finally {
         connection.release();

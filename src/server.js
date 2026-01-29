@@ -9,6 +9,7 @@ import { logger } from './utils/logger.js';
 import mobileRoutes from './routes/mobileRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import tokensRoutes from './routes/tokensRoutes.js';
+import balanceRoutes from './routes/balanceRoutes.js';
 
 import { fetchCoinMarkets } from './services/coinsService.js';
 
@@ -30,6 +31,9 @@ app.use('/api/auth', authRoutes);
 
 // Get gasTokens and symbols and myTokensList and prices,logos
 app.use('/api/tokens', tokensRoutes);
+
+// Get wallet balance
+app.use('/api/balance', balanceRoutes);
 
 
 // Handle 404 errors

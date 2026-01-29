@@ -23,6 +23,6 @@ export async function fetchCoinMarkets() {
         // Here you can store the prices in your database if needed
         await storeCoinPrices(prices);
     } catch (error) {
-        logger.error('Error fetching coin markets:', error.message);
+        logger.error('Error fetching coin markets:' + error.message);
     }
 }

@@ -13,7 +13,7 @@ export async function getGasToken(req, res) {
             res.status(404).json({ message: 'Gas token not found' });
         }
     } catch (error) {
-        logger.error('Error fetching gas token:', error.message);
+        logger.error('Error fetching gas token:' + error.message);
         res.status(500).json({ message: 'Internal server error' });
     }
 }
@@ -28,7 +28,7 @@ export async function getSupportedSymbols(req, res) {
             res.status(404).json({ message: 'Symbols not found' });
         }
     } catch (error) {
-        logger.error('Error fetching symbols:', error.message);
+        logger.error('Error fetching symbols:' + error.message);
         res.status(500).json({ message: 'Internal server error' });
     }
 }
@@ -49,7 +49,7 @@ export async function getPricesAndLogos(req, res) {
         res.status(200).json({ userId: userId, metadata: prices, notFoundTokens: notFoundTokens });
 
     } catch (error) {
-        logger.error('Error fetching prices:', error.message);
+        logger.error('Error fetching prices:' + error.message);
         res.status(500).json({ message: 'Internal server error' });
     }
 }

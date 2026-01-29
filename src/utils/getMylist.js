@@ -1,29 +1,11 @@
-import dotenv from 'dotenv';
-dotenv.config();
 import { Alchemy } from 'alchemy-sdk';
 import { formatUnits } from 'ethers';
-import { logger } from '../utils/logger.js';
+
+import chains from './chainList.js';
+import { logger } from './logger.js';
 
 import { getSymbolsFromDB } from '../models/tokensModel.js';
 
-const API_KEY = process.env.API_KEY;
-const CHAINS = [
-    {
-        name: "Ethereum",
-        symbol: "ETH",
-        url: `https://eth-sepolia.g.alchemy.com/v2/${API_KEY}`
-    },
-    // {
-    //     name: "Binance",
-    //     symbol: "BNB",
-    //     url: `https://bnb-testnet.g.alchemy.com/v2/${API_KEY}`
-    // },
-    {
-        name: "polygon",
-        symbol: "POL",
-        url: `https://polygon-amoy.g.alchemy.com/v2/${API_KEY}`
-    }
-];
 
 function isSpamToken(metadata) {
     if (!metadata?.symbol) return true;
@@ -42,7 +24,7 @@ async function fetchBalances(chain, address, availableSymbols) {
             nativeBalanceBN.toBigInt(),
             18
         );
-        logger.info(`Native: ${nativeBalance} Symbol: ${chain.symbol}`);
+        // logger.info(`Native: ${nativeBalance} Symbol: ${chain.symbol}`);
 
         const result = await alchemy.core.getTokenBalances(address);
 
@@ -81,20 +63,19 @@ async function fetchBalances(chain, address, availableSymbols) {
             });
         }
 
-        logger.info(`${chain.name} — ${rows.length} tokens`);
+        // logger.info(`${chain.name} — ${rows.length} tokens`);
         return rows;
 
     } catch (error) {
-        logger.error(`Error fetching ${chain.name}`, error.message);
+        logger.error(`Error fetching ${chain.name}:` + error.message);
     }
 }
 
 export const getMylist = async (address) => {
     const availableSymbols = await getSymbolsFromDB();
-    console.log({ availableSymbols });
     const symbolList = availableSymbols.map(token => token.symbol);
     const rows = [];
-    for (const chain of CHAINS) {
+    for (const chain of chains) {
         rows.push(...await fetchBalances(chain, address, symbolList));
     }
     return rows;
