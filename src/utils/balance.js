@@ -64,3 +64,19 @@ export const fetchERC20Balance = async (network, tokenAddress, address) => {
         return "Invalid address or contract address";
     }
 }
+
+export async function getBalance(network, address) {
+    const balance = await fetchBalance(network, address);
+
+    if (balance === "Invalid address") {
+        return { status: 400, error: balance };
+    }
+    if (balance === "Error fetching balance") {
+        return { status: 500, error: balance };
+    }
+    if (balance === "Invalid network") {
+        return { status: 400, error: balance };
+    }
+
+    return { status: 200, balance };
+}

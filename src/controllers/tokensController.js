@@ -10,7 +10,7 @@ export async function getGasToken(req, res) {
         if (gasToken.length > 0) {
             res.status(200).json({ gasToken });
         } else {
-            res.status(404).json({ message: 'Gas token not found' });
+            res.status(200).json({ gasToken: gasToken, message: 'Gas token not found' });
         }
     } catch (error) {
         logger.error('Error fetching gas token:' + error.message);
@@ -41,7 +41,7 @@ export async function getPricesAndLogos(req, res) {
 
         const notFoundTokens = tokenList.filter(token => !prices.some(price => price.symbol === token));
         if (notFoundTokens.length > 0) {
-            logger.warn('Prices not found for tokens:', notFoundTokens);
+            logger.warn('Prices not found for tokens:' + notFoundTokens);
         }
 
         if (!prices) return res.status(400).json({ message: 'No prices found for any tokens' });

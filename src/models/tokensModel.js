@@ -49,11 +49,18 @@ export async function getSymbolsFromDB() {
 export async function getPricesAndLogosFromDB(tokenList) {
     const connection = await pool.getConnection();
 
-    const tokenListArray = tokenList.map(t => `'${t}'`).join(',');
+    if (!tokenList || tokenList.length === 0) {
+        connection.release();
+        return [];
+    }
 
     try {
-        const [rows] = await connection.execute(`SELECT * FROM tokens WHERE symbol IN (${tokenListArray})`);
+        const placeholders = tokenList.map(() => '?').join(',');
+        const [rows] = await connection.execute(`SELECT * FROM tokens WHERE symbol IN (${placeholders})`, tokenList);
         return rows;
+    } catch (error) {
+        logger.error('Error fetching prices and logos:' + error.message);
+        return [];
     } finally {
         connection.release();
     }

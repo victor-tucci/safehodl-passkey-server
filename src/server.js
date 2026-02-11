@@ -55,3 +55,19 @@ setInterval(async () => {
 // Listen on specified port
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
+
+// Global Error Handler
+app.use((err, req, res, next) => {
+    logger.error('Unhandled Error: ' + err.message);
+    res.status(500).json({ message: 'Internal Server Error' });
+});
+
+// Process Level Error Handling
+process.on('uncaughtException', (error) => {
+    logger.error('Uncaught Exception: ' + error.message);
+    // Ideally, you should restart the process here, but to "not stop" we log it.
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+    logger.error('Unhandled Rejection at: ' + promise + ' reason: ' + reason);
+});

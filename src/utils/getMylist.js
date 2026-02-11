@@ -30,6 +30,14 @@ async function fetchBalances(chain, address, availableSymbols) {
 
         const rows = [];
 
+        rows.push({
+            Chain: chain.name,
+            Symbol: chain.symbol,
+            Balance: +nativeBalance,
+            Decimals: 18,
+            Contract: '',
+        });
+
         for (const token of result.tokenBalances) {
             if (token.tokenBalance === "0x0") continue;
 
@@ -59,6 +67,7 @@ async function fetchBalances(chain, address, availableSymbols) {
                 Chain: chain.name,
                 Symbol: meta?.symbol || "Unknown",
                 Balance: balance,
+                Decimals: decimals,
                 Contract: token.contractAddress,
             });
         }

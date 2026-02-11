@@ -17,7 +17,7 @@ router.get('/', getSupportedSymbols);
 router.get('/balances/:address', async (req, res) => {
     try {
         const address = req.params.address;
-        console.log({ address });
+        // console.log({ address });
         const rows = await getMylist(address);
         res.status(200).json({ rows });
     } catch (error) {
