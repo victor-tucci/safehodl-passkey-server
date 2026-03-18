@@ -77,6 +77,7 @@ async function fetchBalances(chain, address, availableSymbols) {
 
     } catch (error) {
         logger.error(`Error fetching ${chain.name}:` + error.message);
+        return [];
     }
 }
 

@@ -37,7 +37,7 @@ export const login = async (req, res) => {
         // const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET, { expiresIn: '1h' });
         const data = {
             name: user.name,
-            bnsVerified: user.bnsVerified,
+            bnsVerified: Boolean(user.bnsVerified), // MySQL returns TINYINT (1/0), cast to exactly true/false
             bnsName: user.bnsName,
             rawId: user.rawId,
             pubkeyX: pubkeyXHex,

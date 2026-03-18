@@ -11,6 +11,8 @@ npm start
  CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
+    bnsName VARCHAR(255),
+    bnsVerified TINYINT(1) DEFAULT 0,
     rawId VARCHAR(255) NOT NULL UNIQUE,
     pubkeyX BLOB NOT NULL,
     pubkeyY BLOB NOT NULL,

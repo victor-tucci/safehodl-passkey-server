@@ -36,7 +36,7 @@ export async function getSupportedSymbols(req, res) {
 export async function getPricesAndLogos(req, res) {
     try {
         const { userId, tokens } = req.body;
-        
+
         if (!tokens || !Array.isArray(tokens)) {
             return res.status(400).json({ message: 'Tokens array is required' });
         }
@@ -49,7 +49,7 @@ export async function getPricesAndLogos(req, res) {
             logger.warn('Prices not found for tokens:' + notFoundTokens);
         }
 
-        if (!prices) return res.status(400).json({ message: 'No prices found for any tokens' });
+        if (prices.length === 0) return res.status(400).json({ message: 'No prices found for any tokens' });
 
         res.status(200).json({ userId: userId, metadata: prices, notFoundTokens: notFoundTokens });
 
