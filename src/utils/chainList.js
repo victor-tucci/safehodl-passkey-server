@@ -5,12 +5,12 @@ const API_KEY = process.env.API_KEY;
 
 const chains = [
     {
-        name: "Ethereum",
+        name: "ethereum",
         symbol: "ETH",
         url: `https://eth-sepolia.g.alchemy.com/v2/${API_KEY}`
     },
     {
-        name: "Binance",
+        name: "binance",
         symbol: "BNB",
         url: `https://bnb-testnet.g.alchemy.com/v2/${API_KEY}`
     },

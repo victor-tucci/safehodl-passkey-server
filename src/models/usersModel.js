@@ -22,3 +22,15 @@ export const createUser = async (name, rawId, pubkeyX, pubkeyY) => {
         connection.release();
     }
 };
+
+export const updateBnsName = async (rawId, bnsName) => {
+    const connection = await pool.getConnection();
+    try {
+        await connection.execute(
+            'UPDATE users SET bnsName = ?, bnsVerified = true WHERE rawId = ?',
+            [bnsName, rawId]
+        );
+    } finally {
+        connection.release();
+    }
+};

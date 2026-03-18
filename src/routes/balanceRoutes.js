@@ -7,20 +7,12 @@ router.get('/:network/:address', async (req, res) => {
     try {
         const { network, address } = req.params;
         const balance = await fetchBalance(network, address);
-
-        if (balance === "Invalid address") {
-            return res.status(400).json({ error: balance });
-        }
-        if (balance === "Error fetching balance") {
-            return res.status(500).json({ error: balance });
-        }
-        if (balance === "Invalid network") {
-            return res.status(400).json({ error: balance });
-        }
-
         res.status(200).json({ balance });
     } catch (error) {
         console.error(error);
+        if (error.message === "Invalid address" || error.message === "Invalid network") {
+            return res.status(400).json({ error: error.message });
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 });
@@ -29,20 +21,12 @@ router.get('/:network/:tokenAddress/:address', async (req, res) => {
     try {
         const { network, tokenAddress, address } = req.params;
         const balance = await fetchERC20Balance(network, tokenAddress, address);
-
-        if (balance === "Invalid address or contract address") {
-            return res.status(400).json({ error: balance });
-        }
-        if (balance === "Error fetching ERC20 balance") {
-            return res.status(500).json({ error: balance });
-        }
-        if (balance === "Invalid network") {
-            return res.status(400).json({ error: balance });
-        }
-
         res.status(200).json({ balance });
     } catch (error) {
         console.error(error);
+        if (error.message === "Invalid address or contract address" || error.message === "Invalid network") {
+            return res.status(400).json({ error: error.message });
+        }
         res.status(500).json({ error: 'Internal server error' });
     }
 });

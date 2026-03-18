@@ -3,12 +3,19 @@ import { findUserByRawId, createUser } from '../models/usersModel.js';
 export const register = async (req, res) => {
     try {
         const { name, rawId, X, Y } = req.body;
+        
+        if (!name || !rawId || typeof X !== 'string' || typeof Y !== 'string') {
+            return res.status(400).json({ message: 'Missing or invalid required fields' });
+        }
+
         const existingUser = await findUserByRawId(rawId);
         if (existingUser) return res.status(400).json({ message: 'User already exists' });
 
-        // Convert hex string to Buffer (removing "0x" prefix)
-        const pubkeyX = Buffer.from(X.slice(2), 'hex');
-        const pubkeyY = Buffer.from(Y.slice(2), 'hex');
+        // Convert hex string to Buffer (safely handling optional "0x" prefix)
+        const cleanX = X.startsWith('0x') ? X.slice(2) : X;
+        const cleanY = Y.startsWith('0x') ? Y.slice(2) : Y;
+        const pubkeyX = Buffer.from(cleanX, 'hex');
+        const pubkeyY = Buffer.from(cleanY, 'hex');
 
         await createUser(name, rawId, pubkeyX, pubkeyY);
 
@@ -30,6 +37,8 @@ export const login = async (req, res) => {
         // const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET, { expiresIn: '1h' });
         const data = {
             name: user.name,
+            bnsVerified: user.bnsVerified,
+            bnsName: user.bnsName,
             rawId: user.rawId,
             pubkeyX: pubkeyXHex,
             pubkeyY: pubkeyYHex

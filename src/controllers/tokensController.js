@@ -36,7 +36,12 @@ export async function getSupportedSymbols(req, res) {
 export async function getPricesAndLogos(req, res) {
     try {
         const { userId, tokens } = req.body;
-        const tokenList = tokens.map(token => token.toUpperCase());
+        
+        if (!tokens || !Array.isArray(tokens)) {
+            return res.status(400).json({ message: 'Tokens array is required' });
+        }
+
+        const tokenList = tokens.map(token => typeof token === 'string' ? token.toUpperCase() : token);
         const prices = await getPricesAndLogosFromDB(tokenList);
 
         const notFoundTokens = tokenList.filter(token => !prices.some(price => price.symbol === token));

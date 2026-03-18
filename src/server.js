@@ -37,7 +37,7 @@ app.use('/api/tokens', tokensRoutes);
 app.use('/api/balance', balanceRoutes);
 
 // Get BNS address
-app.use('/api/bns', bnsRoutes);
+app.use('/api/bns-lookup', bnsRoutes);
 
 // Handle 404 errors
 app.use('/api/*', (req, res) => {

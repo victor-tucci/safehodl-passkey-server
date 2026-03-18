@@ -16,6 +16,8 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | **GET** | `/api/balance/:network/:tokenAddress/:address` | Get ERC20 token balance |
 | **GET** | `/.well-known/apple-app-site-association` | iOS Universal Links association |
 | **GET** | `/.well-known/assetlinks.json` | Android App Links association |
+| **GET** | `/api/bns-lookup/:name` | Resolve BNS name to ETH address |
+| **POST** | `/api/auth/validate-bns-name` | Validate and link BNS name to user |
 
 ## Authentication (`/api/auth`)
 
@@ -69,6 +71,8 @@ Authenticate a user using their credential ID.
   "message": "Login successful",
   "data": {
     "name": "User Name",
+    "bnsVerified": true,
+    "bnsName": "user.bdx",
     "rawId": "Credential_ID_String",
     "pubkeyX": "0xPublic_Key_X_Hex",
     "pubkeyY": "0xPublic_Key_Y_Hex"
@@ -80,6 +84,64 @@ Authenticate a user using their credential ID.
 ```json
 {
   "message": "Invalid credentials"
+}
+```
+
+---
+
+### Validate and Link BNS Name
+Validates a BNS name, resolves it to an ETH address, compares it with the generated ETH address from passkey credentials, and links it to the user if they match.
+
+**Endpoint:** `POST /api/auth/validate-bns-name`
+
+**Request Body:**
+```json
+{
+  "rawId": "Credential_ID_String",
+  "bnsName": "user.bdx"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "bnsVerified": true,
+  "bnsName": "user.bdx",
+  "message": "BNS name updated successfully"
+}
+```
+
+**Response (400/404 Errors):**
+```json
+{
+  "bnsVerified": false,
+  "bnsName": "user.bdx",
+  "message": "Error description (e.g. BNS name not found)"
+}
+```
+
+## BNS Lookups (`/api/bns-lookup`)
+
+### Resolve BNS Name
+Fetch the ETH address associated with a registered Beldex Name Service (BNS) name.
+
+**Endpoint:** `GET /api/bns-lookup/:name`
+
+**Parameters:**
+- `name`: The BNS name to resolve (e.g., `user.bdx`)
+
+**Response (200 OK):**
+```json
+{
+  "ethAddress": "0x123..."
+}
+```
+*(Alternatively, returns ethAddress: null with 200 OK if name exists but no ETH address is set)*
+
+**Response (404 Not Found):**
+```json
+{
+  "message": "BNS name not found or API unavailable"
 }
 ```
 
