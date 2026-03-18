@@ -10,6 +10,7 @@ import mobileRoutes from './routes/mobileRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import tokensRoutes from './routes/tokensRoutes.js';
 import balanceRoutes from './routes/balanceRoutes.js';
+import bnsRoutes from './routes/bnsRoutes.js';
 
 import { fetchCoinMarkets } from './services/coinsService.js';
 
@@ -35,6 +36,8 @@ app.use('/api/tokens', tokensRoutes);
 // Get wallet balance
 app.use('/api/balance', balanceRoutes);
 
+// Get BNS address
+app.use('/api/bns', bnsRoutes);
 
 // Handle 404 errors
 app.use('/api/*', (req, res) => {
