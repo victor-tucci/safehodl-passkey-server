@@ -1,4 +1,4 @@
-import { updateBnsName } from '../models/usersModel.js';
+import { updateBnsName, deleteBnsName } from '../models/usersModel.js';
 import { findUserByRawId } from '../models/usersModel.js';
 import { resolveBnsName } from '../services/bnsService.js';
 import { generateEthAddress } from '../utils/ethAddressGenerator.js';
@@ -41,3 +41,20 @@ export const validateBnsName = async (req, res) => {
         res.status(500).json({ message: error.message });
     }
 };
+
+export const removeBnsName = async (req, res) => {
+    try {
+        const { rawId } = req.body;
+        logger.info(`Removing BNS name for user: ${rawId}`);
+
+        const user = await findUserByRawId(rawId);
+        if (!user) return res.status(400).json({ message: 'Invalid credentials' });
+
+        await deleteBnsName(rawId);
+
+        res.status(200).json({ bnsVerified: false, bnsName: null, message: 'BNS name removed successfully' });
+    } catch (error) {
+        logger.error(`Error removing BNS name: ${error.message}`);
+        res.status(500).json({ message: error.message });
+    }
+}

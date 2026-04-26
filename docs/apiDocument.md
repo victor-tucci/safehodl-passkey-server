@@ -18,6 +18,7 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | **GET** | `/.well-known/assetlinks.json` | Android App Links association |
 | **GET** | `/api/bns-lookup/:name` | Resolve BNS name to ETH address |
 | **POST** | `/api/auth/validate-bns-name` | Validate and link BNS name to user |
+| **POST** | `/api/auth/remove-bns-name` | Remove BNS name from user |
 
 ## Authentication (`/api/auth`)
 
@@ -117,6 +118,36 @@ Validates a BNS name, resolves it to an ETH address, compares it with the genera
   "bnsVerified": false,
   "bnsName": "user.bdx",
   "message": "Error description (e.g. BNS name not found)"
+}
+```
+
+---
+
+### Remove BNS Name
+Unlink and remove the BNS name associated with a user.
+
+**Endpoint:** `POST /api/auth/remove-bns-name`
+
+**Request Body:**
+```json
+{
+  "rawId": "Credential_ID_String"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "bnsVerified": false,
+  "bnsName": null,
+  "message": "BNS name removed successfully"
+}
+```
+
+**Response (400 Bad Request):**
+```json
+{
+  "message": "Invalid credentials"
 }
 ```
 
