@@ -11,15 +11,16 @@ import authRoutes from './routes/authRoutes.js';
 import tokensRoutes from './routes/tokensRoutes.js';
 import balanceRoutes from './routes/balanceRoutes.js';
 import bnsRoutes from './routes/bnsRoutes.js';
+import feedbackRoutes from './routes/feedbackRoutes.js';
 
-import { fetchCoinMarkets } from './services/coinsService.js';
+import './services/scheduler.js';
+import pool from './config/db.js';
 
-
-// Initialize Express app
 const app = express();
+
 app.use(cors({
-    origin: '*', // or use '*' to allow all origins
-    methods: ['GET', 'POST', 'PUT', 'DELETE'], // specify allowed methods if needed
+    origin: '*',
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
 }));
 app.use(bodyParser.json());
 
@@ -39,25 +40,53 @@ app.use('/api/balance', balanceRoutes);
 // Get BNS address
 app.use('/api/bns-lookup', bnsRoutes);
 
+// Feedback routes
+app.use('/api/feedback', feedbackRoutes);
+
 // Handle 404 errors
 app.use('/api/*', (req, res) => {
     res.status(404).json({ message: 'Not found' });
 });
 
-
-// Fetch  List of coins from the API
-fetchCoinMarkets();
-
-// Fetch every 10 minutes
-setInterval(async () => {
-    await fetchCoinMarkets();
-}, 10 * 60 * 1000); // 10 minutes
+// Handle 404
+app.use('/api/*', (req, res) => {
+    res.status(404).json({ message: 'Not found' });
+});
 
 
 
-// Listen on specified port
+//Listen on specified port
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
+const server = app.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
+
+async function gracefulShutdown(signal) {
+    logger.warn(`${signal} received. Starting graceful shutdown...`);
+    try {
+        // Stop accepting new requests
+        server.close(async () => {
+            logger.info('HTTP server closed.');
+            try {
+                // Close MySQL pool
+                await pool.end();
+                logger.info('Database pool closed.');
+                logger.success('Graceful shutdown completed.');
+                process.exit(0);
+            } catch (dbError) {
+                logger.error('Error closing DB pool: ' + dbError.message);
+                process.exit(1);
+            }
+        });
+        // Force shutdown timeout safety
+        setTimeout(() => {
+            logger.error('Forced shutdown due to timeout.');
+            process.exit(1);
+        }, 10000);
+
+    } catch (error) {
+        logger.error('Graceful shutdown failed: ' + error.message);
+        process.exit(1);
+    }
+}
 
 // Global Error Handler
 app.use((err, req, res, next) => {
@@ -74,3 +103,7 @@ process.on('uncaughtException', (error) => {
 process.on('unhandledRejection', (reason, promise) => {
     logger.error('Unhandled Rejection at: ' + promise + ' reason: ' + reason);
 });
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

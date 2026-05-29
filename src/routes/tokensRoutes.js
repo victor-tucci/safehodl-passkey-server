@@ -1,7 +1,7 @@
 import express from 'express';
 import { logger } from '../utils/logger.js';
 
-import { getGasToken, getSupportedSymbols, getPricesAndLogos } from '../controllers/tokensController.js';
+import { getGasToken, getSupportedSymbols, getPricesAndLogos, getCoinDetailsEndpoint, getChartData } from '../controllers/tokensController.js';
 import { getMylist } from '../utils/getMylist.js';
 const router = express.Router();
 
@@ -28,5 +28,11 @@ router.get('/balances/:address', async (req, res) => {
 
 // POST /api/tokens/metadata
 router.post('/metadata', getPricesAndLogos);
+
+// GET /api/tokens/details/:symbol
+router.get('/details/:symbol', getCoinDetailsEndpoint);
+
+// GET /api/tokens/chart/:symbol?range=1D
+router.get('/chart/:symbol', getChartData);
 
 export default router;

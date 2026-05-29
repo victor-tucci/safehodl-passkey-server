@@ -3,32 +3,124 @@ import pool from '../config/db.js';
 
 
 
-export async function storeCoinPrices(prices) {
+let schemaChecked = false;
+export async function ensureDatabaseSchema() {
+    if (schemaChecked) return;
     const connection = await pool.getConnection();
     try {
-        const query = `
-      INSERT INTO tokens (name, symbol, current_price, image_url)
-      VALUES (?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        name = VALUES(name),
-        current_price = VALUES(current_price),
-        image_url = VALUES(image_url),
-        updated_at = CURRENT_TIMESTAMP
-    `;
-        const queries = prices.map(price => {
-            return connection.execute(query, [
-                price.name,
-                price.token.toUpperCase(),
-                price.price,
-                price.image
-            ]);
-        });
-        await Promise.all(queries);
-        logger.success('Coin prices stored successfully');
+        const tables = [
+            `CREATE TABLE IF NOT EXISTS tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(255) NOT NULL,
+                symbol VARCHAR(50) UNIQUE,
+                current_price DOUBLE DEFAULT 0,
+                image_url VARCHAR(255),
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )`,
+            `CREATE TABLE IF NOT EXISTS tokens_live_stats (
+                symbol VARCHAR(20) NOT NULL PRIMARY KEY,
+                market_cap DECIMAL(20, 2) DEFAULT 0,
+                volume_24h DECIMAL(20, 2) DEFAULT 0,
+                price_change_24h DOUBLE DEFAULT 0,
+                market_cap_change_24h DOUBLE DEFAULT 0,
+                volume_change_24h DOUBLE DEFAULT 0,
+                chart_data_24h TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )`,
+            `CREATE TABLE IF NOT EXISTS tokens_metadata (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                symbol VARCHAR(50) UNIQUE,
+                description TEXT,
+                website VARCHAR(255),
+                twitter VARCHAR(255),
+                explorer VARCHAR(255),
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            )`
+        ];
+        for (const query of tables) {
+            await connection.execute(query);
+        }
+        logger.info('Checked/Created all token tables');
+        schemaChecked = true;
     } catch (error) {
-        logger.error('Error storing coin prices:' + error.message);
+        logger.error('Error ensuring database schema: ' + error.message);
     } finally {
         connection.release();
+    }
+}
+
+export async function storeCoinPrices(prices) {
+    await ensureDatabaseSchema();
+
+    const connection = await pool.getConnection();
+
+    try {
+        // BULK INSERT FOR tokens
+        const tokenValues = prices.map(price => [
+            price.name,
+            price.token.toUpperCase(),
+            price.price,
+            price.image
+        ]);
+
+        const tokenQuery = `
+            INSERT INTO tokens
+            (name, symbol, current_price, image_url)
+            VALUES ?
+            ON DUPLICATE KEY UPDATE
+                name = VALUES(name),
+                current_price = VALUES(current_price),
+                image_url = VALUES(image_url),
+                updated_at = CURRENT_TIMESTAMP
+        `;
+
+        await connection.query(tokenQuery, [tokenValues]);
+
+        // BULK INSERT FOR live stats
+        const statsValues = prices.map(price => [
+            price.token.toUpperCase(),
+            price.market_cap,
+            price.volume_24h,
+            price.price_change_24h,
+            price.market_cap_change_24h || 0,
+            price.volume_change_24h || 0,
+            price.chart_data
+        ]);
+
+        const statsQuery = `
+            INSERT INTO tokens_live_stats
+            (
+                symbol,
+                market_cap,
+                volume_24h,
+                price_change_24h,
+                market_cap_change_24h,
+                volume_change_24h,
+                chart_data_24h
+            )
+            VALUES ?
+            ON DUPLICATE KEY UPDATE
+                market_cap = VALUES(market_cap),
+                volume_24h = VALUES(volume_24h),
+                price_change_24h = VALUES(price_change_24h),
+                market_cap_change_24h = VALUES(market_cap_change_24h),
+                volume_change_24h = VALUES(volume_change_24h),
+                chart_data_24h = VALUES(chart_data_24h),
+                updated_at = CURRENT_TIMESTAMP
+        `;
+
+        await connection.query(statsQuery, [statsValues]);
+
+        logger.success('Bulk coin prices and live stats stored successfully');
+
+    } catch (error) {
+
+        logger.error('Error storing bulk coin prices and stats: ' + error.message);
+
+    } finally {
+
+        connection.release();
+
     }
 }
 
@@ -56,7 +148,13 @@ export async function getPricesAndLogosFromDB(tokenList) {
 
     try {
         const placeholders = tokenList.map(() => '?').join(',');
-        const [rows] = await connection.execute(`SELECT * FROM tokens WHERE symbol IN (${placeholders})`, tokenList);
+        const query = `
+            SELECT t.*, s.price_change_24h, s.chart_data_24h 
+            FROM tokens t
+            LEFT JOIN tokens_live_stats s ON t.symbol = s.symbol
+            WHERE t.symbol IN (${placeholders})
+        `;
+        const [rows] = await connection.execute(query, tokenList);
         return rows;
     } catch (error) {
         logger.error('Error fetching prices and logos:' + error.message);
@@ -66,5 +164,60 @@ export async function getPricesAndLogosFromDB(tokenList) {
     }
 
 };
+
+export async function getCoinDetails(symbol) {
+    const connection = await pool.getConnection();
+    try {
+        const query = `
+            SELECT 
+                t.id, t.name, t.symbol, t.current_price, t.image_url, t.updated_at,
+                s.market_cap, s.volume_24h, s.price_change_24h, s.market_cap_change_24h, s.volume_change_24h, s.chart_data_24h,
+                m.description, m.website, m.twitter, m.explorer
+            FROM tokens t
+            LEFT JOIN tokens_live_stats s ON t.symbol = s.symbol
+            LEFT JOIN tokens_metadata m ON t.symbol = m.symbol
+            WHERE t.symbol = ?
+        `;
+        const [rows] = await connection.execute(query, [symbol.toUpperCase()]);
+        console.log("get coin details ---------->", rows[0])
+        return rows[0] || null;
+    } catch (error) {
+        logger.error('Error fetching coin details:' + error.message);
+        return null;
+    } finally {
+        connection.release();
+    }
+}
+
+export async function storeCoinMetadata(metadata) {
+    const connection = await pool.getConnection();
+    try {
+        const query = `
+      INSERT INTO tokens_metadata (symbol, description, website, twitter, explorer)
+      VALUES (?, ?, ?, ?, ?)
+      ON DUPLICATE KEY UPDATE
+        description = VALUES(description),
+        website = VALUES(website),
+        twitter = VALUES(twitter),
+        explorer = VALUES(explorer),
+        updated_at = CURRENT_TIMESTAMP
+    `;
+        const queries = metadata.map(data => {
+            return connection.execute(query, [
+                data.symbol.toUpperCase(),
+                data.description,
+                data.website,
+                data.twitter,
+                data.explorer
+            ]);
+        });
+        await Promise.all(queries);
+        logger.success('Coin metadata stored successfully');
+    } catch (error) {
+        logger.error('Error storing coin metadata:' + error.message);
+    } finally {
+        connection.release();
+    }
+}
 
 // export default { storeCoinPrices, getPricesForTokens };
