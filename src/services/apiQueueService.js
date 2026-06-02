@@ -13,8 +13,6 @@ const limiter = new Bottleneck({
 export async function queuedGet(url, config = {}) {
     return limiter.schedule(async () => {
         try {
-            logger.info(`CoinGecko Request: ${url}`);
-
             const response = await retryWithBackoff(async () => {
                 return axios.get(url, config);
             });

@@ -6,8 +6,8 @@ export const submitFeedback = async (req, res) => {
     try {
         const { rawId, rating, subject, feedback } = req.body;
 
-        if (!rawId || !rating) {
-            return res.status(400).json({ message: 'rawId and rating are required' });
+        if (!rawId || !rating || !subject || !feedback) {
+            return res.status(400).json({ message: 'All fields are required' });
         }
 
         if (rating < 1 || rating > 5) {
@@ -20,7 +20,7 @@ export const submitFeedback = async (req, res) => {
         }
 
         await ensureFeedbackSchema();
-        await createFeedback(rawId, rating, subject || '', feedback || '');
+        await createFeedback(rawId, rating, subject, feedback);
 
         res.status(200).json({ message: 'Feedback submitted successfully' });
     } catch (error) {

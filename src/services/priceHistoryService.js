@@ -1,6 +1,7 @@
 import { queuedGet } from './apiQueueService.js';
 import { logger } from '../utils/logger.js';
 import { upsertPriceHistory, getPriceHistory, getLiveStatsChartData } from '../models/priceHistoryModel.js';
+import { getCoinsWithIdsFromDB } from '../models/tokensModel.js';
 
 const RANGE_CONFIG = {
     '1D': { days: 1, label: '1D' },
@@ -11,20 +12,12 @@ const RANGE_CONFIG = {
 };
 
 async function getCoinListWithIds() {
-    const response = await queuedGet('https://api.coingecko.com/api/v3/coins/markets', {
-        params: {
-            vs_currency: 'usd',
-            order: 'market_cap_desc',
-            per_page: 250,
-            page: 1,
-            sparkline: false,
-        },
-        timeout: 15000,
-    });
-    return response.data.map(coin => ({
-        id: coin.id,
-        symbol: coin.symbol.toUpperCase(),
-    }));
+    try {
+        return await getCoinsWithIdsFromDB();
+    } catch (err) {
+        logger.error('Failed to get coin list with ids from database: ' + err.message);
+        return [];
+    }
 }
 
 async function fetchMarketChart(coinId, days) {

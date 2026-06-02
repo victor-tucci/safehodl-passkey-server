@@ -11,6 +11,7 @@ export async function ensureDatabaseSchema() {
         const tables = [
             `CREATE TABLE IF NOT EXISTS tokens (
                 id INT AUTO_INCREMENT PRIMARY KEY,
+                coingecko_id VARCHAR(255) UNIQUE,
                 name VARCHAR(255) NOT NULL,
                 symbol VARCHAR(50) UNIQUE,
                 current_price DOUBLE DEFAULT 0,
@@ -25,7 +26,8 @@ export async function ensureDatabaseSchema() {
                 market_cap_change_24h DOUBLE DEFAULT 0,
                 volume_change_24h DOUBLE DEFAULT 0,
                 chart_data_24h TEXT,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (symbol) REFERENCES tokens(symbol) ON DELETE CASCADE ON UPDATE CASCADE
             )`,
             `CREATE TABLE IF NOT EXISTS tokens_metadata (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -34,7 +36,8 @@ export async function ensureDatabaseSchema() {
                 website VARCHAR(255),
                 twitter VARCHAR(255),
                 explorer VARCHAR(255),
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                FOREIGN KEY (symbol) REFERENCES tokens(symbol) ON DELETE CASCADE ON UPDATE CASCADE
             )`
         ];
         for (const query of tables) {
@@ -57,6 +60,7 @@ export async function storeCoinPrices(prices) {
     try {
         // BULK INSERT FOR tokens
         const tokenValues = prices.map(price => [
+            price.coingecko_id,
             price.name,
             price.token.toUpperCase(),
             price.price,
@@ -65,9 +69,10 @@ export async function storeCoinPrices(prices) {
 
         const tokenQuery = `
             INSERT INTO tokens
-            (name, symbol, current_price, image_url)
+            (coingecko_id, name, symbol, current_price, image_url)
             VALUES ?
             ON DUPLICATE KEY UPDATE
+                coingecko_id = VALUES(coingecko_id),
                 name = VALUES(name),
                 current_price = VALUES(current_price),
                 image_url = VALUES(image_url),
@@ -110,8 +115,6 @@ export async function storeCoinPrices(prices) {
         `;
 
         await connection.query(statsQuery, [statsValues]);
-
-        logger.success('Bulk coin prices and live stats stored successfully');
 
     } catch (error) {
 
@@ -179,7 +182,6 @@ export async function getCoinDetails(symbol) {
             WHERE t.symbol = ?
         `;
         const [rows] = await connection.execute(query, [symbol.toUpperCase()]);
-        console.log("get coin details ---------->", rows[0])
         return rows[0] || null;
     } catch (error) {
         logger.error('Error fetching coin details:' + error.message);
@@ -212,9 +214,26 @@ export async function storeCoinMetadata(metadata) {
             ]);
         });
         await Promise.all(queries);
-        logger.success('Coin metadata stored successfully');
     } catch (error) {
         logger.error('Error storing coin metadata:' + error.message);
+    } finally {
+        connection.release();
+    }
+}
+
+export async function getCoinsWithIdsFromDB() {
+    await ensureDatabaseSchema();
+    const connection = await pool.getConnection();
+    try {
+        const query = `SELECT coingecko_id AS id, symbol FROM tokens WHERE coingecko_id IS NOT NULL`;
+        const [rows] = await connection.execute(query);
+        return rows.map(row => ({
+            id: row.id,
+            symbol: row.symbol.toUpperCase()
+        }));
+    } catch (error) {
+        logger.error('Error fetching coin list with ids from DB: ' + error.message);
+        return [];
     } finally {
         connection.release();
     }

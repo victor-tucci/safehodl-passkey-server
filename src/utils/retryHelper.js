@@ -47,9 +47,6 @@ export async function retryWithBackoff(
                 throw error;
             }
 
-            logger.warn(
-                `Retry attempt ${attempt} after ${delay}ms due to: ${error.message}`
-            );
 
             await sleep(delay);
 

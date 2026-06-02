@@ -15,14 +15,12 @@ const runningJobs = {
 
 async function safeFetchCoinMarkets() {
     if (runningJobs.market) {
-        logger.warn('Market fetch already running. Skipping...');
         return;
     }
 
     runningJobs.market = true;
 
     try {
-        logger.info('Starting market fetch...');
         await fetchCoinMarkets();
     } catch (error) {
         logger.error('safeFetchCoinMarkets error: ' + error.message);
@@ -33,14 +31,12 @@ async function safeFetchCoinMarkets() {
 
 async function safeFetchMetadata() {
     if (runningJobs.metadata) {
-        logger.warn('Metadata fetch already running. Skipping...');
         return;
     }
 
     runningJobs.metadata = true;
 
     try {
-        logger.info('Starting metadata fetch...');
         await fetchStableMetadata();
     } catch (error) {
         logger.error('safeFetchMetadata error: ' + error.message);
@@ -51,14 +47,12 @@ async function safeFetchMetadata() {
 
 async function safeUpdatePriceHistory(range) {
     if (runningJobs[range]) {
-        logger.warn(`${range} update already running. Skipping...`);
         return;
     }
 
     runningJobs[range] = true;
 
     try {
-        logger.info(`Starting ${range} price history update...`);
         await updatePriceHistoryForRange(range);
     } catch (error) {
         logger.error(`${range} update error: ` + error.message);
@@ -66,6 +60,46 @@ async function safeUpdatePriceHistory(range) {
         runningJobs[range] = false;
     }
 }
+
+function startCronJobs() {
+    logger.success('Starting cron jobs...');
+
+    // Market prices every 15 minutes
+    cron.schedule('*/15 * * * *', async () => {
+        await safeFetchCoinMarkets();
+    });
+
+    // Metadata monthly
+    cron.schedule('0 0 1 * *', async () => {
+        await safeFetchMetadata();
+    });
+
+    // 1D every 15 minutes
+    cron.schedule('*/15 * * * *', async () => {
+        await safeUpdatePriceHistory('1D');
+    });
+
+    // 1W every 6 hours
+    cron.schedule('0 */6 * * *', async () => {
+        await safeUpdatePriceHistory('1W');
+    });
+
+    // 1M every 12 hours
+    cron.schedule('0 */12 * * *', async () => {
+        await safeUpdatePriceHistory('1M');
+    });
+
+    // 1Y every 2 AM
+    cron.schedule('0 2 * * *', async () => {
+        await safeUpdatePriceHistory('1Y');
+    });
+
+        // ALL every Sunday at 3 AM
+    cron.schedule('0 3 * * 0', async () => {
+        await safeUpdatePriceHistory('ALL');
+    });
+}
+
 (async () => {
     try {
         logger.info('Starting initial startup sync...');
@@ -90,44 +124,12 @@ async function safeUpdatePriceHistory(range) {
 
         await safeUpdatePriceHistory('ALL');
 
-        logger.success('Initial startup sync completed');
+
+         // Start cron jobs ONLY AFTER startup sync finishes
+        startCronJobs();
 
     } catch (error) {
         logger.error('Startup initialization error: ' + error.message);
     }
 })();
 
-cron.schedule('*/15 * * * *', async () => {
-    logger.info('Running cron job: fetching dynamic coin markets...');
-    await safeFetchCoinMarkets();
-});
-
-cron.schedule('0 0 1 * *', async () => {
-    logger.info('Running cron job: monthly metadata fetch...');
-    await safeFetchMetadata();
-});
-
-cron.schedule('*/15 * * * *', async () => {
-    logger.info('Running cron job: updating 1D price history...');
-    await safeUpdatePriceHistory('1D');
-});
-
-cron.schedule('0 */6 * * *', async () => {
-    logger.info('Running cron job: updating 1W price history...');
-    await safeUpdatePriceHistory('1W');
-});
-
-cron.schedule('0 */12 * * *', async () => {
-    logger.info('Running cron job: updating 1M price history...');
-    await safeUpdatePriceHistory('1M');
-});
-
-cron.schedule('0 2 * * *', async () => {
-    logger.info('Running cron job: updating 1Y price history...');
-    await safeUpdatePriceHistory('1Y');
-});
-
-cron.schedule('0 3 * * 0', async () => {
-    logger.info('Running cron job: updating ALL price history...');
-    await safeUpdatePriceHistory('ALL');
-});

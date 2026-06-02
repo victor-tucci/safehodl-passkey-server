@@ -14,7 +14,8 @@ export async function ensurePriceHistorySchema() {
                 range_type ENUM('1D', '1W', '1M', '1Y', 'ALL') NOT NULL,
                 chart_data LONGTEXT NOT NULL,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                UNIQUE KEY unique_symbol_range (symbol, range_type)
+                UNIQUE KEY unique_symbol_range (symbol, range_type),
+                FOREIGN KEY (symbol) REFERENCES tokens(symbol) ON DELETE CASCADE ON UPDATE CASCADE
             )
         `;
         await connection.execute(createTableQuery);

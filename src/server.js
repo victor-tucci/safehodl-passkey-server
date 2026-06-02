@@ -48,28 +48,18 @@ app.use('/api/*', (req, res) => {
     res.status(404).json({ message: 'Not found' });
 });
 
-// Handle 404
-app.use('/api/*', (req, res) => {
-    res.status(404).json({ message: 'Not found' });
-});
-
-
 
 //Listen on specified port
 const PORT = process.env.PORT || 4000;
 const server = app.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
 
 async function gracefulShutdown(signal) {
-    logger.warn(`${signal} received. Starting graceful shutdown...`);
     try {
         // Stop accepting new requests
         server.close(async () => {
-            logger.info('HTTP server closed.');
             try {
                 // Close MySQL pool
                 await pool.end();
-                logger.info('Database pool closed.');
-                logger.success('Graceful shutdown completed.');
                 process.exit(0);
             } catch (dbError) {
                 logger.error('Error closing DB pool: ' + dbError.message);
