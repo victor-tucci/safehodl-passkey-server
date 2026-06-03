@@ -2,7 +2,7 @@ import cron from 'node-cron';
 import { logger } from '../utils/logger.js';
 import { fetchCoinMarkets, fetchStableMetadata } from './coinsService.js';
 import { updatePriceHistoryForRange } from './priceHistoryService.js';
-import { ensureDatabaseSchema } from '../models/tokensModel.js';
+import { ensureTokensSchema } from '../models/tokensModel.js';
 import { ensurePriceHistorySchema } from '../models/priceHistoryModel.js';
 import { ensureFeedbackSchema } from '../models/feedbackModel.js';
 

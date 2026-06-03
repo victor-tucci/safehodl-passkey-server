@@ -53,7 +53,6 @@ export async function ensureTokensSchema() {
 }
 
 export async function storeCoinPrices(prices) {
-    await ensureDatabaseSchema();
 
     const connection = await pool.getConnection();
 
@@ -222,7 +221,6 @@ export async function storeCoinMetadata(metadata) {
 }
 
 export async function getCoinsWithIdsFromDB() {
-    await ensureDatabaseSchema();
     const connection = await pool.getConnection();
     try {
         const query = `SELECT coingecko_id AS id, symbol FROM tokens WHERE coingecko_id IS NOT NULL`;
