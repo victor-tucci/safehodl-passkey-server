@@ -19,7 +19,6 @@ export const submitFeedback = async (req, res) => {
             return res.status(400).json({ message: 'Invalid credentials' });
         }
 
-        await ensureFeedbackSchema();
         await createFeedback(rawId, rating, subject, feedback);
 
         res.status(200).json({ message: 'Feedback submitted successfully' });

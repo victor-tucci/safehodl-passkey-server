@@ -11,7 +11,7 @@ export const ensureFeedbackSchema = async () => {
                 subject VARCHAR(255),
                 feedback TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, 
-                FOREIGN KEY (rawId) REFERENCES users(rawId)
+                FOREIGN KEY (rawId) REFERENCES users(rawId) ON DELETE CASCADE
             )
         `);
     } finally {

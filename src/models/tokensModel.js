@@ -4,7 +4,7 @@ import pool from '../config/db.js';
 
 
 let schemaChecked = false;
-export async function ensureDatabaseSchema() {
+export async function ensureTokensSchema() {
     if (schemaChecked) return;
     const connection = await pool.getConnection();
     try {

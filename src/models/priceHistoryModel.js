@@ -29,7 +29,7 @@ export async function ensurePriceHistorySchema() {
 }
 
 export async function upsertPriceHistory(symbol, rangeType, chartData) {
-    await ensurePriceHistorySchema();
+    // await ensurePriceHistorySchema();
     const connection = await pool.getConnection();
     try {
         const query = `
