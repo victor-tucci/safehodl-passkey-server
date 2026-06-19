@@ -41,9 +41,9 @@ router.get("/assetlinks.json", (req, res) => {
         relation: ["delegate_permission/common.handle_all_urls"],
         target: {
           namespace: "android_app",
-          package_name: "com.vigneshbdx.safehodl_v2",
+          package_name: "com.victor_001.safeHodlmobileappv1",
           sha256_cert_fingerprints: [
-            "2A:C4:5F:1F:63:68:F2:54:82:3A:9A:6C:E0:EF:08:EC:76:4C:E0:19:EA:DB:B2:A5:42:AC:89:F5:E9:96:64:56",
+            "FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C",
           ],
         },
       },

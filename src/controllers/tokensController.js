@@ -1,6 +1,6 @@
 import { getGasTokens } from '../models/gasTokensmodel.js';
 import { getSymbolsFromDB, getPricesAndLogosFromDB, getCoinDetails } from '../models/tokensModel.js';
-import { getPriceHistoryWithFallback } from '../services/priceHistoryService.js';
+import { getAllPriceHistoriesWithFallback } from '../services/priceHistoryService.js';
 import { fetchSingleMetadata } from '../services/coinsService.js';
 import { logger } from '../utils/logger.js';
 
@@ -81,27 +81,26 @@ export async function getPricesAndLogos(req, res) {
 }
 
 export async function getChartData(req, res) {
+    console.log('Received request for chart data:', req.params);
     const { symbol } = req.params;
-    const range = (req.query.range || '1D').toUpperCase();
-    const validRanges = ['1D', '1W', '1M', '1Y', 'ALL'];
-
-    if (!validRanges.includes(range)) {
-        return res.status(400).json({ success: false, message: 'Invalid range. Use 1D, 1W, 1M, 1Y, or ALL' });
-    }
 
     try {
-        const data = await getPriceHistoryWithFallback(symbol, range);
-        if (!data) {
-            return res.status(404).json({ success: false, message: 'Chart data not found for this symbol and range' });
+        const resultMap = await getAllPriceHistoriesWithFallback(symbol);
+
+        if (Object.keys(resultMap).length === 0) {
+            return res.status(404).json({ success: false, message: 'Chart data not found for this symbol' });
         }
+
+        const data = {};
+        for (const [range, entry] of Object.entries(resultMap)) {
+            data[range] = {
+                chart_data: JSON.parse(entry.chart_data),
+            };
+        }
+
         res.status(200).json({
             success: true,
-            data: {
-                symbol: symbol.toUpperCase(),
-                range,
-                chart_data: JSON.parse(data.chart_data),
-                updated_at: data.updated_at,
-            }
+            data,
         });
     } catch (error) {
         logger.error('Error in getChartData:' + error.message);

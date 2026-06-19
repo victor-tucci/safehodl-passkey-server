@@ -65,6 +65,25 @@ export async function getPriceHistory(symbol, rangeType) {
     }
 }
 
+export async function getAllPriceHistories(symbol) {
+    console.log(`Fetching all price histories for ${symbol}...`);
+    const connection = await pool.getConnection();
+    try {
+        const query = `
+            SELECT range_type, chart_data, updated_at
+            FROM token_price_history
+            WHERE symbol = ?
+        `;
+        const [rows] = await connection.execute(query, [symbol.toUpperCase()]);
+        return rows;
+    } catch (error) {
+        logger.error(`Error fetching all price histories for ${symbol}: ${error.message}`);
+        return [];
+    } finally {
+        connection.release();
+    }
+}
+
 export async function getLiveStatsChartData(symbol) {
     const connection = await pool.getConnection();
     try {

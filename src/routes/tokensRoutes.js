@@ -32,7 +32,7 @@ router.post('/metadata', getPricesAndLogos);
 // GET /api/tokens/details/:symbol
 router.get('/details/:symbol', getCoinDetailsEndpoint);
 
-// GET /api/tokens/chart/:symbol?range=1D
+// GET /api/tokens/chart/:symbol
 router.get('/chart/:symbol', getChartData);
 
 export default router;

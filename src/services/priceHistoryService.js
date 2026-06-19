@@ -1,6 +1,6 @@
 import { queuedGet } from './apiQueueService.js';
 import { logger } from '../utils/logger.js';
-import { upsertPriceHistory, getPriceHistory, getLiveStatsChartData } from '../models/priceHistoryModel.js';
+import { upsertPriceHistory, getPriceHistory, getAllPriceHistories, getLiveStatsChartData } from '../models/priceHistoryModel.js';
 import { getCoinsWithIdsFromDB } from '../models/tokensModel.js';
 
 const RANGE_CONFIG = {
@@ -177,4 +177,28 @@ export async function getPriceHistoryWithFallback(symbol, rangeType) {
         }
         return null;
     }
+}
+
+export async function getAllPriceHistoriesWithFallback(symbol) {
+    console.log(`Fetching all price histories for ${symbol} with fallback...`);
+    const ranges = ['1D', '1W', '1M', '1Y', 'ALL'];
+
+    const rows = await getAllPriceHistories(symbol);
+    const resultMap = {};
+    for (const row of rows) {
+        resultMap[row.range_type] = {
+            chart_data: row.chart_data,
+            updated_at: row.updated_at,
+        };
+    }
+
+    for (const range of ranges) {
+        if (resultMap[range]) continue;
+        const data = await getPriceHistoryWithFallback(symbol, range);
+        if (data) {
+            resultMap[range] = data;
+        }
+    }
+
+    return resultMap;
 }
