@@ -76,50 +76,48 @@ async function safeUpdatePriceHistory(range) {
     }
 }
 
+// Track jobs so graceful shutdown can stop them before closing the DB pool.
+const scheduledTasks = [];
+
+function register(expression, label, job) {
+    scheduledTasks.push(cron.schedule(expression, job));
+    logger.info(`Cron registered: ${label} — ${expression}`);
+}
+
+export function stopCronJobs() {
+    for (const task of scheduledTasks) {
+        try {
+            task.stop();
+        } catch (error) {
+            logger.error('Failed to stop cron task: ' + error.message);
+        }
+    }
+    scheduledTasks.length = 0;
+}
+
 function startCronJobs() {
     logger.success('Starting cron jobs...');
 
     // Market prices every 15 minutes
-    cron.schedule('*/15 * * * *', async () => {
-        await safeFetchCoinMarkets();
-    });
-    logger.info('Cron registered: safeFetchCoinMarkets — */15 * * * *');
+    register('*/15 * * * *', 'safeFetchCoinMarkets', () => safeFetchCoinMarkets());
 
     // Metadata monthly
-    cron.schedule('0 0 1 * *', async () => {
-        await safeFetchMetadata();
-    });
-    logger.info('Cron registered: safeFetchMetadata — 0 0 1 * *');
+    register('0 0 1 * *', 'safeFetchMetadata', () => safeFetchMetadata());
 
     // 1D every 15 minutes
-    cron.schedule('*/15 * * * *', async () => {
-        await safeUpdatePriceHistory('1D');
-    });
-    logger.info('Cron registered: safeUpdatePriceHistory(1D) — */15 * * * *');
+    register('*/15 * * * *', 'safeUpdatePriceHistory(1D)', () => safeUpdatePriceHistory('1D'));
 
     // 1W every 6 hours
-    cron.schedule('0 */6 * * *', async () => {
-        await safeUpdatePriceHistory('1W');
-    });
-    logger.info('Cron registered: safeUpdatePriceHistory(1W) — 0 */6 * * *');
+    register('0 */6 * * *', 'safeUpdatePriceHistory(1W)', () => safeUpdatePriceHistory('1W'));
 
     // 1M every 12 hours
-    cron.schedule('0 */12 * * *', async () => {
-        await safeUpdatePriceHistory('1M');
-    });
-    logger.info('Cron registered: safeUpdatePriceHistory(1M) — 0 */12 * * *');
+    register('0 */12 * * *', 'safeUpdatePriceHistory(1M)', () => safeUpdatePriceHistory('1M'));
 
     // 1Y every 2 AM
-    cron.schedule('0 2 * * *', async () => {
-        await safeUpdatePriceHistory('1Y');
-    });
-    logger.info('Cron registered: safeUpdatePriceHistory(1Y) — 0 2 * * *');
+    register('0 2 * * *', 'safeUpdatePriceHistory(1Y)', () => safeUpdatePriceHistory('1Y'));
 
     // ALL every Sunday at 3 AM
-    cron.schedule('0 3 * * 0', async () => {
-        await safeUpdatePriceHistory('ALL');
-    });
-    logger.info('Cron registered: safeUpdatePriceHistory(ALL) — 0 3 * * 0');
+    register('0 3 * * 0', 'safeUpdatePriceHistory(ALL)', () => safeUpdatePriceHistory('ALL'));
 }
 
 (async () => {

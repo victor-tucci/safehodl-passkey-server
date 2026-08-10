@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import cors from 'cors';
+import compression from 'compression';
 import bodyParser from 'body-parser';
 import { logger } from './utils/logger.js';
 
@@ -12,8 +13,9 @@ import tokensRoutes from './routes/tokensRoutes.js';
 import balanceRoutes from './routes/balanceRoutes.js';
 import bnsRoutes from './routes/bnsRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
+import webhookRoutes from "./routes/webhookRoutes.js";
 
-import './services/scheduler.js';
+import { stopCronJobs } from './services/scheduler.js';
 import pool from './config/db.js';
 
 const app = express();
@@ -22,6 +24,11 @@ app.use(cors({
     origin: '*',
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
 }));
+
+// gzip JSON responses. Chart/metadata payloads are highly repetitive numeric
+// data and compress ~66%. Drop this if a reverse proxy already handles gzip.
+app.use(compression()); 
+
 app.use(bodyParser.json());
 
 
@@ -43,6 +50,9 @@ app.use('/api/bns-lookup', bnsRoutes);
 // Feedback routes
 app.use('/api/feedback', feedbackRoutes);
 
+// Webhook routes
+app.use("/api/webhooks", webhookRoutes);
+
 // Handle 404 errors
 app.use('/api/*', (req, res) => {
     res.status(404).json({ message: 'Not found' });
@@ -55,6 +65,10 @@ const server = app.listen(PORT, () => logger.info(`Server running on port ${PORT
 
 async function gracefulShutdown(signal) {
     try {
+        // Stop scheduled jobs first, so nothing new starts querying a pool
+        // that is about to close.
+        stopCronJobs();
+
         // Stop accepting new requests
         server.close(async () => {
             try {

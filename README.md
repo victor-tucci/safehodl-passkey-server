@@ -16,6 +16,7 @@ npm start
     rawId VARCHAR(255) NOT NULL UNIQUE,
     pubkeyX BLOB NOT NULL,
     pubkeyY BLOB NOT NULL,
+    walletAddress VARCHAR(255),
     UNIQUE KEY (pubkeyX(64)),UNIQUE KEY (pubkeyY(64)),
     CONSTRAINT chk_bns_verified CHECK (
         bnsVerified = 0 OR (bnsVerified = 1 AND bnsName IS NOT NULL)

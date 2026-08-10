@@ -1,92 +1,108 @@
-import { Alchemy } from 'alchemy-sdk';
-import { formatUnits } from 'ethers';
+import { Web3 } from 'web3';
 
-import chains from './chainList.js';
+import chains, { MULTICALL3_ADDRESS } from "./chainList.js";
+import { providers } from './providers.js';
+import { ERC20_ABI } from '../abi/erc20Abi.js';
 import { logger } from './logger.js';
+import { getSupportedTokensByChain } from '../models/supportedTokensModel.js';
+import { getTokenBalancesWithMulticall } from "../services/multicallService.js";
 
-import { getSymbolsFromDB } from '../models/tokensModel.js';
+async function fetchBalances(chain, address) {
 
+    logger.debug(`fetchBalances() -> ${chain.name}`);
 
-function isSpamToken(metadata) {
-    if (!metadata?.symbol) return true;
-    if (metadata.symbol.length > 10) return true;
-    if (!metadata.decimals) return true;
-    return false;
-}
+    if (!Web3.utils.isAddress(address)) {
+        throw new Error("Invalid wallet address");
+    }
 
-async function fetchBalances(chain, address, availableSymbols) {
     try {
-        const alchemy = new Alchemy({ url: chain.url });
+        const web3 = providers[chain.name];
 
-        // ✅ Native balance (convert BigNumber → bigint)
-        const nativeBalanceBN = await alchemy.core.getBalance(address);
-        const nativeBalance = formatUnits(
-            nativeBalanceBN.toBigInt(),
-            18
-        );
-        // logger.info(`Native: ${nativeBalance} Symbol: ${chain.symbol}`);
-
-        const result = await alchemy.core.getTokenBalances(address);
+        // The native balance RPC and the supported-token DB lookup are
+        // independent; running them in sequence added a full round trip.
+        const [nativeBalance, supportedTokens] = await Promise.all([
+            web3.eth.getBalance(address),
+            getSupportedTokensByChain(chain.chainId),
+        ]);
 
         const rows = [];
 
         rows.push({
             Chain: chain.name,
             Symbol: chain.symbol,
-            Balance: +nativeBalance,
+            Balance: Number(web3.utils.fromWei(nativeBalance, 'ether')),
             Decimals: 18,
             Contract: '',
         });
 
-        for (const token of result.tokenBalances) {
-            if (token.tokenBalance === "0x0") continue;
+        logger.debug(() => `nativeBalance: ${nativeBalance} formatted: ${Number(web3.utils.fromWei(nativeBalance, 'ether'))}`);
+        logger.debug(() => `Supported tokens for ${chain.name}: ${supportedTokens.map(t => t.symbol).join(', ')}`);
 
-            const meta = await alchemy.core.getTokenMetadata(
-                token.contractAddress
-            );
+        const validTokens = supportedTokens.filter(token => {
+            const addr = token.contract_address.toLowerCase();
+            if (!Web3.utils.isAddress(addr)) {
+                logger.warn({
+                    operation: 'fetchBalances',
+                    chain: chain.name,
+                    token: token.symbol,
+                    contract: token.contract_address,
+                    error: 'invalid contract address',
+                });
+                return false;
+            }
+            token.contract_address = addr;
+            return true;
+        });
 
-            if (!meta.decimals) continue;
+        const results = await getTokenBalancesWithMulticall(web3, MULTICALL3_ADDRESS, address, validTokens);
 
-            const decimals = meta?.decimals;
+        for (const result of results) {
 
-            // token.tokenBalance is hex string → OK
-            const balance = Number(
-                formatUnits(token.tokenBalance, decimals)
-            );
+            const { token, balance } = result;
+            
 
-            // ❌ skip zero / dust balances
-            if (balance === 0) continue;
+            logger.debug(() => `Token: ${token.symbol}, Balance: ${balance}`);
 
-            if (isSpamToken(meta)) continue;
+            if (balance == 0) continue;
 
-            //Check the symbols with available tokens on coinmarketcap or coingecko to avoid spam tokens
-            // console.log(`Checking token symbol: ${meta.symbol.toUpperCase()}`);
-            // if (!availableSymbols.includes(meta.symbol.toUpperCase())) continue;
+            const decimals = token.decimals || 18;
+            const formatted =
+                Number(balance) / (10 ** Number(decimals));
+
+            if (formatted === 0) continue;
 
             rows.push({
                 Chain: chain.name,
-                Symbol: meta?.symbol || "Unknown",
-                Balance: balance,
+                Symbol: token.symbol,
+                Balance: formatted,
                 Decimals: decimals,
-                Contract: token.contractAddress,
+                Contract: token.contract_address,
             });
         }
 
-        // logger.info(`${chain.name} — ${rows.length} tokens`);
         return rows;
-
     } catch (error) {
-        logger.error(`Error fetching ${chain.name}:` + error.message);
+        logger.error(JSON.stringify({
+            operation: 'fetchBalances',
+            chain: chain.name,
+            wallet: address,
+            error: error.message,
+            code: error.code,
+        }));
+        logger.debug(() => `Full error: ${error.stack || error}`);
         return [];
     }
 }
 
 export const getMylist = async (address) => {
-    const availableSymbols = await getSymbolsFromDB();
-    const symbolList = availableSymbols.map(token => token.symbol);
-    const rows = [];
-    for (const chain of chains) {
-        rows.push(...await fetchBalances(chain, address, symbolList));
-    }
-    return rows;
+
+    logger.debug(() => `getMylist() called for ${address}`);
+
+    const results = await Promise.allSettled(
+        chains.map(chain => fetchBalances(chain, address))
+    );
+    return results
+        .filter(r => r.status === 'fulfilled')
+        .map(r => r.value)
+        .flat();
 }

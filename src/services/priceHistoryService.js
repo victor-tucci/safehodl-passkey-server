@@ -165,6 +165,7 @@ export async function getPriceHistoryWithFallback(symbol, rangeType) {
 
         // Final fallback: if CoinGecko request failed (e.g. 429), try to return the live stats sparkline as a last resort
         const liveStats = await getLiveStatsChartData(symbol);
+        console.log(`Live stats for ${symbol}:`, liveStats);
         if (liveStats && liveStats.chart_data_24h) {
             const formatted = formatSparkline(liveStats.chart_data_24h, liveStats.updated_at);
             if (formatted) {
@@ -179,11 +180,13 @@ export async function getPriceHistoryWithFallback(symbol, rangeType) {
     }
 }
 
-export async function getAllPriceHistoriesWithFallback(symbol) {
-    console.log(`Fetching all price histories for ${symbol} with fallback...`);
-    const ranges = ['1D', '1W', '1M', '1Y', 'ALL'];
+export const VALID_RANGES = ['1D', '1W', '1M', '1Y', 'ALL'];
 
-    const rows = await getAllPriceHistories(symbol);
+// Optional rangeTypes allows filtering; otherwise, all ranges are returned.
+export async function getAllPriceHistoriesWithFallback(symbol, rangeTypes = null) {
+    logger.debug(() => `Fetching price histories for ${symbol} with fallback...`);
+
+    const rows = await getAllPriceHistories(symbol, rangeTypes);
     const resultMap = {};
     for (const row of rows) {
         resultMap[row.range_type] = {
@@ -192,13 +195,13 @@ export async function getAllPriceHistoriesWithFallback(symbol) {
         };
     }
 
-    for (const range of ranges) {
-        if (resultMap[range]) continue;
-        const data = await getPriceHistoryWithFallback(symbol, range);
-        if (data) {
-            resultMap[range] = data;
-        }
-    }
+    // for (const range of ranges) {
+    //     if (resultMap[range]) continue;
+    //     const data = await getPriceHistoryWithFallback(symbol, range);
+    //     if (data) {
+    //         resultMap[range] = data;
+    //     }
+    // }
 
     return resultMap;
 }

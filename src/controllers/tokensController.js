@@ -1,6 +1,6 @@
 import { getGasTokens } from '../models/gasTokensmodel.js';
 import { getSymbolsFromDB, getPricesAndLogosFromDB, getCoinDetails } from '../models/tokensModel.js';
-import { getAllPriceHistoriesWithFallback } from '../services/priceHistoryService.js';
+import { getAllPriceHistoriesWithFallback, VALID_RANGES } from '../services/priceHistoryService.js';
 import { fetchSingleMetadata } from '../services/coinsService.js';
 import { logger } from '../utils/logger.js';
 
@@ -81,11 +81,26 @@ export async function getPricesAndLogos(req, res) {
 }
 
 export async function getChartData(req, res) {
-    console.log('Received request for chart data:', req.params);
     const { symbol } = req.params;
+    logger.debug(() => `Received request for chart data: ${symbol} range=${req.query.range || 'all'}`);
 
-    try {
-        const resultMap = await getAllPriceHistoriesWithFallback(symbol);
+// Fetch only the requested chart ranges to reduce response size.
+    const requestedRanges = req.query.range
+        ? String(req.query.range)
+            .split(',')
+            .map(r => r.trim().toUpperCase())
+            .filter(r => VALID_RANGES.includes(r))
+        : null;
+
+    if (req.query.range && (!requestedRanges || requestedRanges.length === 0)) {
+        return res.status(400).json({
+            success: false,
+            message: `Invalid range. Expected one of: ${VALID_RANGES.join(', ')}`,
+        });
+    }
+
+    try { 
+        const resultMap = await getAllPriceHistoriesWithFallback(symbol, requestedRanges);
 
         if (Object.keys(resultMap).length === 0) {
             return res.status(404).json({ success: false, message: 'Chart data not found for this symbol' });

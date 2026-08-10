@@ -1,7 +1,7 @@
 import { queuedGet } from './apiQueueService.js';
 import { storeCoinPrices } from '../models/tokensModel.js';
 import { logger } from '../utils/logger.js';
-import { storeCoinMetadata } from '../models/tokensModel.js';
+import { storeCoinMetadata, getCoinsWithIdsFromDB } from '../models/tokensModel.js';
 
 export async function fetchCoinMarkets() {
     try {
@@ -75,8 +75,6 @@ export async function fetchStableMetadata() {
                         explorer: data.links?.blockchain_site?.[0] || ''
                     });
                     success = true;
-                    // Standard delay of 6 seconds (10 req/min, safely under limits)
-                    await new Promise(r => setTimeout(r, 6000));
                 } catch (err) {
                     if (err.response && err.response.status === 429) {
                         logger.warn(`Rate limit hit (429) for ${coin.id}. Waiting 60 seconds before retrying...`);
@@ -96,13 +94,22 @@ export async function fetchStableMetadata() {
     }
 }
 
+// Prevent duplicate metadata fetches from queuing multiple RPC jobs.
+const inFlightMetadata = new Set();
+
 export async function fetchSingleMetadata(symbol) {
+    const upperSymbol = symbol.toUpperCase();
+
+    if (inFlightMetadata.has(upperSymbol)) {
+        logger.debug(() => `On-demand metadata for ${upperSymbol} already in flight, skipping`);
+        return;
+    }
+    inFlightMetadata.add(upperSymbol);
+
     try {
-        const coinListRes = await queuedGet('https://api.coingecko.com/api/v3/coins/markets', {
-            params: { vs_currency: 'usd', order: 'market_cap_desc', per_page: 250, page: 1, sparkline: false },
-            timeout: 10000,
-        });
-        const coin = coinListRes.data.find(c => c.symbol.toUpperCase() === symbol.toUpperCase());
+// Use the stored CoinGecko ID instead of fetching the full markets list.
+        const coins = await getCoinsWithIdsFromDB();
+        const coin = coins.find(c => c.symbol.toUpperCase() === upperSymbol);
         if (!coin) {
             logger.warn(`Coin not found for on-demand metadata: ${symbol}`);
             return;
@@ -113,7 +120,7 @@ export async function fetchSingleMetadata(symbol) {
         );
         const data = detailRes.data;
         const metadata = [{
-            symbol: symbol.toUpperCase(),
+            symbol: upperSymbol,
             description: data.description?.en || '',
             website: data.links?.homepage?.[0] || '',
             twitter: data.links?.twitter_screen_name ? `https://twitter.com/${data.links.twitter_screen_name}` : '',
@@ -122,5 +129,7 @@ export async function fetchSingleMetadata(symbol) {
         await storeCoinMetadata(metadata);
     } catch (error) {
         logger.error(`Error fetching on-demand metadata for ${symbol}: ${error.message}`);
+    } finally {
+        inFlightMetadata.delete(upperSymbol);
     }
 }

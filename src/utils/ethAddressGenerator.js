@@ -1,17 +1,20 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
-import Web3 from 'web3'; // Ensure Web3.js is correctly imported
+import Web3 from 'web3';
 import SafeHodlFactory from "../abi/SafeHodlFactory.json" with { type: "json" };
+import chains from './chainList.js';
 
 const SALT = 21
 
 const SECP256R1_VERIFIER = "0x8999C00F8ca1DB25c86260fdd77889fb9b2CEcaf";
 const SAFEHODL_FACTORY = "0x0cA86987e13568500BCC4238a9d6F8988BAF6A86";
 
+const ethereumChain = chains.find(c => c.name === "ethereum");
+
 export const generateEthAddress = async (pubkeyX, pubkeyY) => {
 
-    const web3 = new Web3(`https://eth-sepolia.g.alchemy.com/v2/${process.env.API_KEY}`);
+    const web3 = new Web3(ethereumChain.url);
 
     const SafeHodlFactoryIn = new web3.eth.Contract(SafeHodlFactory.abi, SAFEHODL_FACTORY);
 
@@ -25,10 +28,9 @@ export const generateEthAddress = async (pubkeyX, pubkeyY) => {
             SALT
         ).call();
 
-        return estimatedAddress; //  Return the resolved value
+        return estimatedAddress;
     } catch (error) {
         console.error("Error in getEstimateAddress:", error);
         throw error;
     }
-
 }

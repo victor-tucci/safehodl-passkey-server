@@ -65,22 +65,31 @@ export async function getPriceHistory(symbol, rangeType) {
     }
 }
 
-export async function getAllPriceHistories(symbol) {
-    console.log(`Fetching all price histories for ${symbol}...`);
-    const connection = await pool.getConnection();
+// Fetch only requested ranges to reduce database and network load.
+export async function getAllPriceHistories(symbol, rangeTypes = null) {
+    logger.debug(() => `Fetching price histories for ${symbol} (${rangeTypes ? rangeTypes.join(',') : 'all ranges'})`);
     try {
-        const query = `
-            SELECT range_type, chart_data, updated_at
-            FROM token_price_history
-            WHERE symbol = ?
-        `;
-        const [rows] = await connection.execute(query, [symbol.toUpperCase()]);
+        if (rangeTypes && rangeTypes.length > 0) {
+            const placeholders = rangeTypes.map(() => '?').join(',');
+            const [rows] = await pool.query(
+                `SELECT range_type, chart_data, updated_at
+                 FROM token_price_history
+                 WHERE symbol = ? AND range_type IN (${placeholders})`,
+                [symbol.toUpperCase(), ...rangeTypes]
+            );
+            return rows;
+        }
+
+        const [rows] = await pool.query(
+            `SELECT range_type, chart_data, updated_at
+             FROM token_price_history
+             WHERE symbol = ?`,
+            [symbol.toUpperCase()]
+        );
         return rows;
     } catch (error) {
         logger.error(`Error fetching all price histories for ${symbol}: ${error.message}`);
         return [];
-    } finally {
-        connection.release();
     }
 }
 

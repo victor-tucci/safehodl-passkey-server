@@ -73,6 +73,7 @@ export async function storeCoinPrices(prices) {
             ON DUPLICATE KEY UPDATE
                 coingecko_id = VALUES(coingecko_id),
                 name = VALUES(name),
+                symbol = VALUES(symbol),
                 current_price = VALUES(current_price),
                 image_url = VALUES(image_url),
                 updated_at = CURRENT_TIMESTAMP
@@ -141,30 +142,26 @@ export async function getSymbolsFromDB() {
 }
 
 export async function getPricesAndLogosFromDB(tokenList) {
-    const connection = await pool.getConnection();
-
     if (!tokenList || tokenList.length === 0) {
-        connection.release();
         return [];
     }
 
     try {
         const placeholders = tokenList.map(() => '?').join(',');
+
         const query = `
-            SELECT t.*, s.price_change_24h, s.chart_data_24h 
+            SELECT t.symbol, t.name, t.current_price, t.image_url,
+                   s.price_change_24h
             FROM tokens t
             LEFT JOIN tokens_live_stats s ON t.symbol = s.symbol
             WHERE t.symbol IN (${placeholders})
         `;
-        const [rows] = await connection.execute(query, tokenList);
+        const [rows] = await pool.query(query, tokenList);
         return rows;
     } catch (error) {
         logger.error('Error fetching prices and logos:' + error.message);
         return [];
-    } finally {
-        connection.release();
     }
-
 };
 
 export async function getCoinDetails(symbol) {
@@ -191,11 +188,21 @@ export async function getCoinDetails(symbol) {
 }
 
 export async function storeCoinMetadata(metadata) {
-    const connection = await pool.getConnection();
+    if (!metadata || metadata.length === 0) return;
+
     try {
+// Use one bulk upsert instead of multiple sequential row queries.
+        const values = metadata.map(data => [
+            data.symbol.toUpperCase(),
+            data.description,
+            data.website,
+            data.twitter,
+            data.explorer
+        ]);
+
         const query = `
       INSERT INTO tokens_metadata (symbol, description, website, twitter, explorer)
-      VALUES (?, ?, ?, ?, ?)
+      VALUES ?
       ON DUPLICATE KEY UPDATE
         description = VALUES(description),
         website = VALUES(website),
@@ -203,20 +210,10 @@ export async function storeCoinMetadata(metadata) {
         explorer = VALUES(explorer),
         updated_at = CURRENT_TIMESTAMP
     `;
-        const queries = metadata.map(data => {
-            return connection.execute(query, [
-                data.symbol.toUpperCase(),
-                data.description,
-                data.website,
-                data.twitter,
-                data.explorer
-            ]);
-        });
-        await Promise.all(queries);
+
+        await pool.query(query, [values]);
     } catch (error) {
         logger.error('Error storing coin metadata:' + error.message);
-    } finally {
-        connection.release();
     }
 }
 
