@@ -21,4 +21,3 @@ const chains = [
 ];
 
 export default chains;
-

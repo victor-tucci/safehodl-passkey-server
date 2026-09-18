@@ -1,8 +1,9 @@
 import express from "express";
-import { infuraWebhook } from "../controllers/webhookController.js";
+import { alchemyWebhook } from "../controllers/webhookController.js";
+import { verifyWebhookAuth } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-router.post("/infura", infuraWebhook);
+router.post("/alchemy", verifyWebhookAuth, alchemyWebhook);
 
 export default router;

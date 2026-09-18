@@ -2,7 +2,6 @@ import { Web3 } from 'web3';
 
 import chains, { MULTICALL3_ADDRESS } from "./chainList.js";
 import { providers } from './providers.js';
-import { ERC20_ABI } from '../abi/erc20Abi.js';
 import { logger } from './logger.js';
 import { getSupportedTokensByChain } from '../models/supportedTokensModel.js';
 import { getTokenBalancesWithMulticall } from "../services/multicallService.js";
@@ -94,15 +93,46 @@ async function fetchBalances(chain, address) {
     }
 }
 
+// Rapid duplicate requests for the same wallet each spawned independent
+// Infura/multicall calls (e.g. when the app polls and the user re-opens a
+// screen). Coalesce concurrent lookups and reuse a short-lived result so a
+// burst of taps collapses into a single RPC run.
+const BALANCE_CACHE_TTL_MS = 3000;
+const balanceCache = new Map();
+const inFlightBalances = new Map();
+
 export const getMylist = async (address) => {
+    if (!address) return [];
+    const key = address.toLowerCase();
 
-    logger.debug(() => `getMylist() called for ${address}`);
+    const cached = balanceCache.get(key);
+    if (cached && Date.now() - cached.at < BALANCE_CACHE_TTL_MS) {
+        return cached.rows;
+    }
 
-    const results = await Promise.allSettled(
-        chains.map(chain => fetchBalances(chain, address))
-    );
-    return results
-        .filter(r => r.status === 'fulfilled')
-        .map(r => r.value)
-        .flat();
+    if (inFlightBalances.has(key)) {
+        return inFlightBalances.get(key);
+    }
+
+    const promise = (async () => {
+        logger.debug(() => `getMylist() called for ${address}`);
+
+        const results = await Promise.allSettled(
+            chains.map(chain => fetchBalances(chain, address))
+        );
+        console.debug(() => `getMylist() results: ${JSON.stringify(results)}`);
+        const rows = results
+            .filter(r => r.status === 'fulfilled')
+            .map(r => r.value)
+            .flat();
+
+        balanceCache.set(key, { rows, at: Date.now() });
+        return rows;
+    })();
+    inFlightBalances.set(key, promise);
+    try {
+        return await promise;
+    } finally {
+        inFlightBalances.delete(key);
+    }
 }

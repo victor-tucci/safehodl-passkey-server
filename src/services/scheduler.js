@@ -5,10 +5,15 @@ import { updatePriceHistoryForRange } from './priceHistoryService.js';
 import { ensureTokensSchema } from '../models/tokensModel.js';
 import { ensurePriceHistorySchema } from '../models/priceHistoryModel.js';
 import { ensureFeedbackSchema } from '../models/feedbackModel.js';
+import { ensureNotificationSchema } from '../models/notificationModel.js';
+import { ensureUsersSchema } from '../models/usersModel.js';
+import { loadTokenCache } from './tokenResolutionService.js';
+import { syncUnsyncedAddressesToWebhooks } from './alchemySyncService.js';
 
 const runningJobs = {
     market: false,
     metadata: false,
+    alchemy: false,
     '1D': false,
     '1W': false,
     '1M': false,
@@ -76,6 +81,26 @@ async function safeUpdatePriceHistory(range) {
     }
 }
 
+async function safeSyncAlchemyAddresses() {
+    if (runningJobs.alchemy) {
+        logger.warn('syncAlchemyAddresses skipped — previous run still in progress');
+        return;
+    }
+
+    runningJobs.alchemy = true;
+    const start = Date.now();
+    logger.info('syncAlchemyAddresses started');
+
+    try {
+        await syncUnsyncedAddressesToWebhooks();
+    } catch (error) {
+        logger.error('syncAlchemyAddresses error: ' + error.message);
+    } finally {
+        runningJobs.alchemy = false;
+        logger.info('syncAlchemyAddresses completed in ' + (Date.now() - start) + 'ms');
+    }
+}
+
 // Track jobs so graceful shutdown can stop them before closing the DB pool.
 const scheduledTasks = [];
 
@@ -100,6 +125,10 @@ function startCronJobs() {
 
     // Market prices every 15 minutes
     register('*/15 * * * *', 'safeFetchCoinMarkets', () => safeFetchCoinMarkets());
+
+    // Reconcile addresses against Alchemy webhooks hourly (self-heals any
+    // failed signup-time add).
+    register('0 * * * *', 'syncAlchemyAddresses', () => safeSyncAlchemyAddresses());
 
     // Metadata monthly
     register('0 0 1 * *', 'safeFetchMetadata', () => safeFetchMetadata());
@@ -127,8 +156,19 @@ function startCronJobs() {
         await ensureTokensSchema();
         await ensurePriceHistorySchema();
         await ensureFeedbackSchema();
+        await ensureNotificationSchema();
+        await ensureUsersSchema();
 
         logger.info('Database schema ensured');
+
+        // Load token cache for notification service
+        await loadTokenCache();
+
+        // Bulk-push every existing user wallet into the Alchemy webhook(s)
+        // once, then let the hourly cron keep it reconciled. This is the
+        // "initial migration" step — new addresses start with alchemySynced=0.
+        await safeSyncAlchemyAddresses();
+
         // Step 1: Fetch market prices first
         await safeFetchCoinMarkets();
 

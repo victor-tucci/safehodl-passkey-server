@@ -47,24 +47,6 @@ export async function upsertPriceHistory(symbol, rangeType, chartData) {
     }
 }
 
-export async function getPriceHistory(symbol, rangeType) {
-    const connection = await pool.getConnection();
-    try {
-        const query = `
-            SELECT chart_data, updated_at
-            FROM token_price_history
-            WHERE symbol = ? AND range_type = ?
-        `;
-        const [rows] = await connection.execute(query, [symbol.toUpperCase(), rangeType]);
-        return rows[0] || null;
-    } catch (error) {
-        logger.error(`Error fetching price history for ${symbol} ${rangeType}: ${error.message}`);
-        return null;
-    } finally {
-        connection.release();
-    }
-}
-
 // Fetch only requested ranges to reduce database and network load.
 export async function getAllPriceHistories(symbol, rangeTypes = null) {
     logger.debug(() => `Fetching price histories for ${symbol} (${rangeTypes ? rangeTypes.join(',') : 'all ranges'})`);
@@ -90,23 +72,5 @@ export async function getAllPriceHistories(symbol, rangeTypes = null) {
     } catch (error) {
         logger.error(`Error fetching all price histories for ${symbol}: ${error.message}`);
         return [];
-    }
-}
-
-export async function getLiveStatsChartData(symbol) {
-    const connection = await pool.getConnection();
-    try {
-        const query = `
-            SELECT chart_data_24h, updated_at
-            FROM tokens_live_stats
-            WHERE symbol = ?
-        `;
-        const [rows] = await connection.execute(query, [symbol.toUpperCase()]);
-        return rows[0] || null;
-    } catch (error) {
-        logger.error(`Error fetching live stats chart for ${symbol}: ${error.message}`);
-        return null;
-    } finally {
-        connection.release();
     }
 }

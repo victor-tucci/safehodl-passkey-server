@@ -15,6 +15,7 @@ export async function fetchCoinMarkets() {
             },
             timeout: 10000
         });
+
         const prices = response.data.map(coin => {
             const sparkline = coin.sparkline_in_7d?.price || [];
             const pricesArray = sparkline.length > 24 ? sparkline.slice(-24) : sparkline;
@@ -107,7 +108,7 @@ export async function fetchSingleMetadata(symbol) {
     inFlightMetadata.add(upperSymbol);
 
     try {
-// Use the stored CoinGecko ID instead of fetching the full markets list.
+        // Use the stored CoinGecko ID instead of fetching the full markets list.
         const coins = await getCoinsWithIdsFromDB();
         const coin = coins.find(c => c.symbol.toUpperCase() === upperSymbol);
         if (!coin) {

@@ -29,7 +29,10 @@ app.use(cors({
 // data and compress ~66%. Drop this if a reverse proxy already handles gzip.
 app.use(compression()); 
 
-app.use(bodyParser.json());
+// Preserve the raw request body for Alchemy webhook HMAC verification.
+// The verify callback runs during JSON parsing, before the body is exposed
+// on req.body, so buf holds the exact bytes Alchemy signed.
+app.use(bodyParser.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
 
 
 // Use mobile routes for passkey association files
@@ -65,8 +68,8 @@ const server = app.listen(PORT, () => logger.info(`Server running on port ${PORT
 
 async function gracefulShutdown(signal) {
     try {
-        // Stop scheduled jobs first, so nothing new starts querying a pool
-        // that is about to close.
+        // Stop scheduled jobs first, so nothing new starts
+        // querying a pool that is about to close.
         stopCronJobs();
 
         // Stop accepting new requests
@@ -101,7 +104,10 @@ app.use((err, req, res, next) => {
 // Process Level Error Handling
 process.on('uncaughtException', (error) => {
     logger.error('Uncaught Exception: ' + error.message);
-    // Ideally, you should restart the process here, but to "not stop" we log it.
+    // A lingering process in an unknown state (e.g. a failed EADDRINUSE bind)
+    // silently holds resources and confuses restarts. Exit so the process
+    // supervisor/user can bring it back cleanly.
+    process.exit(1);
 });
 
 process.on('unhandledRejection', (reason, promise) => {

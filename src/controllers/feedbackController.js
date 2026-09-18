@@ -1,5 +1,5 @@
 import { findUserByRawId } from '../models/usersModel.js';
-import { createFeedback, ensureFeedbackSchema } from '../models/feedbackModel.js';
+import { createFeedback } from '../models/feedbackModel.js';
 import { logger } from '../utils/logger.js';
 
 export const submitFeedback = async (req, res) => {

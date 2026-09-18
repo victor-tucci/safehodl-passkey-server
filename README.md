@@ -16,13 +16,18 @@ npm start
     rawId VARCHAR(255) NOT NULL UNIQUE,
     pubkeyX BLOB NOT NULL,
     pubkeyY BLOB NOT NULL,
-    walletAddress VARCHAR(255),
-    UNIQUE KEY (pubkeyX(64)),UNIQUE KEY (pubkeyY(64)),
+     walletAddress VARCHAR(255),
+     alchemySynced TINYINT(1) DEFAULT 0,
+     expoPushToken TEXT,
+     UNIQUE KEY (pubkeyX(64)),UNIQUE KEY (pubkeyY(64)),
     CONSTRAINT chk_bns_verified CHECK (
         bnsVerified = 0 OR (bnsVerified = 1 AND bnsName IS NOT NULL)
     )
 );
 ```
+
+> `alchemySynced` is added automatically on server startup (`ensureUsersSchema`).
+> It tracks which wallets have been pushed to the Alchemy Notify webhook(s).
 # Create table for tokens
 
 ```
@@ -108,6 +113,96 @@ CREATE TABLE feedback (
 );
 ```
 
+# Create table for notifications
+
+```
+CREATE TABLE IF NOT EXISTS notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    chain_id INT NOT NULL,
+    type ENUM('receive', 'send_success', 'send_failed') NOT NULL,
+    token_symbol VARCHAR(20) NOT NULL,
+    token_contract_address VARCHAR(42),
+    amount VARCHAR(78) NOT NULL,
+    from_address VARCHAR(42),
+    to_address VARCHAR(42),
+    tx_hash VARCHAR(66),
+    log_index INT NULL,
+    title VARCHAR(255) NOT NULL,
+    body TEXT NOT NULL,
+    is_read TINYINT(1) DEFAULT 0,
+    delivery_status VARCHAR(20) DEFAULT 'pending',
+    push_ticket_id VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    INDEX idx_notifications_user (user_id, created_at),
+    INDEX idx_notifications_tx (chain_id, tx_hash)
+);
+```
+
+# Alchemy Notify — webhook address management
+
+Every user wallet address stored in `users.walletAddress` is automatically pushed
+to the Alchemy Notify `ADDRESS_ACTIVITY` webhook(s), so address monitoring stays
+in sync with the DB.
+
+## Flow
+
+1. **Signup** (`POST /api/auth/register`) — after the row is inserted, the new
+   `walletAddress` is added to every configured webhook immediately.
+2. **Initial migration / bulk load** — on server startup (and via the migration
+   script below) every address with `alchemySynced = 0` is pushed to the webhooks
+   in batches (default 500), then stamped `alchemySynced = 1`.
+3. **Reconciliation** — an hourly cron re-pushes any address whose push failed
+   (e.g. a transient network error at signup), so failures self-heal.
+
+## Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `ALCHEMY_API_KEY` | Alchemy app API key (same key used for RPC) |
+| `ALCHEMY_WEBHOOK_ID_SEPOLIA` | Webhook ID for Ethereum Sepolia (leave empty if unused) |
+| `ALCHEMY_WEBHOOK_ID_BSC_TESTNET` | Webhook ID for BSC testnet |
+| `ALCHEMY_WEBHOOK_ID_BSC_MAINNET` | Webhook ID for BSC mainnet |
+| `ALCHEMY_SYNC_BATCH_SIZE` | Addresses per PATCH call (default `500`) |
+| `ALCHEMY_WEBHOOK_SECRET` | Already used for HMAC-verifying incoming webhooks |
+
+One webhook per network is expected; each is configured once in the Alchemy
+dashboard (or created via the Notify API) and its ID is set in `.env`.
+
+## Migration script
+
+```bash
+npm run sync:alchemy            # push all unsynced addresses to webhooks
+npm run sync:alchemy -- --force # reset alchemySynced=0 for all users, then re-push (idempotent)
+```
+
+## Managing addresses programmatically
+
+The client lives in `src/services/alchemyNotifyService.js` and supports:
+
+- `addAddressesToWebhook(webhookId, addresses)` / `removeAddressesFromWebhook(...)`
+  — incremental `PATCH https://dashboard.alchemy.com/api/update-webhook-addresses`
+- `replaceWebhookAddresses(webhookId, addresses)` — full replace via `PUT`
+- `getWebhookAddresses(webhookId)` — read the list back (paginated)
+- `createAddressActivityWebhook({ network, url, addresses })` — create a webhook via API
+- `syncAddressesToWebhook(webhookId, addresses, { batchSize })` — batched add loop
+
+Remove a user's address (account deletion) with:
+
+```bash
+curl -X PATCH https://dashboard.alchemy.com/api/update-webhook-addresses \
+  -H "Authorization: Bearer $ALCHEMY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"webhook_id":"wh_...","addresses_to_add":[],"addresses_to_remove":["0xUser..."]}'
+```
+
+## Incoming webhook → push notifications
+
+`POST /api/webhooks/alchemy` (HMAC-verified via `ALCHEMY_WEBHOOK_SECRET`) is the
+receiving side: `src/controllers/webhookController.js` normalizes
+`ADDRESS_ACTIVITY` payloads and `src/services/transactionService.js` maps matched
+transfers to user push notifications (see `docs/apiDocument.md`).
 
 
 

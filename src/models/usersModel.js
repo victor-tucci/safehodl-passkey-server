@@ -1,5 +1,44 @@
 import pool from '../config/db.js';
 
+// Creates the users table (fresh installs) and back-fills the alchemySynced
+// column on existing databases. MySQL has no ADD COLUMN IF NOT EXISTS, so the
+// column's presence is checked via information_schema instead.
+export const ensureUsersSchema = async () => {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            bnsName VARCHAR(255),
+            bnsVerified TINYINT(1) DEFAULT 0,
+            rawId VARCHAR(255) NOT NULL UNIQUE,
+            pubkeyX BLOB NOT NULL,
+            pubkeyY BLOB NOT NULL,
+            walletAddress VARCHAR(255),
+            alchemySynced TINYINT(1) DEFAULT 0,
+            expoPushToken TEXT,
+            UNIQUE KEY (pubkeyX(64)),
+            UNIQUE KEY (pubkeyY(64)),
+            CONSTRAINT chk_bns_verified CHECK (
+                bnsVerified = 0 OR (bnsVerified = 1 AND bnsName IS NOT NULL)
+            )
+        )
+    `);
+
+    const [columns] = await pool.query(
+        `SELECT COUNT(*) AS n
+         FROM information_schema.columns
+         WHERE table_schema = DATABASE()
+           AND table_name = 'users'
+           AND column_name = 'alchemySynced'`
+    );
+
+    if (columns[0].n === 0) {
+        await pool.query(
+            'ALTER TABLE users ADD COLUMN alchemySynced TINYINT(1) DEFAULT 0 AFTER walletAddress'
+        );
+    }
+};
+
 // pool.query() handles connection management for single queries.
 export const findUserByRawId = async (rawId) => {
     const [rows] = await pool.query('SELECT * FROM users WHERE rawId = ? LIMIT 1', [rawId]);
@@ -13,13 +52,16 @@ export const createUser = async (name, rawId, pubkeyX, pubkeyY, walletAddress) =
     );
 };
 
+// Returns affectedRows so the caller can tell "saved" from "no such user" —
+// an UPDATE matching zero rows is not an error, and previously reported success.
 export const updateExpoPushToken = async (rawId, expoPushToken) => {
-    await pool.query(
+    const [result] = await pool.query(
         `UPDATE users
          SET expoPushToken = ?
          WHERE rawId = ?`,
         [expoPushToken, rawId]
     );
+    return result.affectedRows;
 };
 
 export const updateBnsName = async (rawId, bnsName) => {
@@ -36,15 +78,72 @@ export const deleteBnsName = async (rawId) => {
     );
 };
 
-// Uses indexed walletAddress lookup; avoid LOWER() to preserve index usage.
+// Case-insensitive lookup: EVM addresses can be mixed-case (EIP-55) but
+// incoming webhooks/payloads often send lowercase.  LOWER() trades a small
+// index-scan penalty for correctness.
 export const findUserByWalletAddress = async (walletAddress) => {
     const [rows] = await pool.query(
         `SELECT id, name, rawId, walletAddress, expoPushToken
          FROM users
-         WHERE walletAddress = ?
+         WHERE LOWER(walletAddress) = LOWER(?)
          LIMIT 1`,
         [walletAddress]
     );
 
     return rows[0];
+};
+
+// Distinct lowercase addresses not yet pushed to Alchemy (alchemySynced = 0).
+// New registrations default to 0 and are reconciled on startup / hourly cron,
+// so a failed Notify call self-heals without manual intervention.
+export const getUnsyncedWalletAddresses = async () => {
+    const [rows] = await pool.query(
+        `SELECT DISTINCT LOWER(walletAddress) AS walletAddress
+         FROM users
+         WHERE walletAddress IS NOT NULL
+           AND walletAddress <> ''
+           AND (alchemySynced IS NULL OR alchemySynced = 0)`
+    );
+    return rows.map((row) => row.walletAddress);
+};
+
+export const getAllWalletAddresses = async () => {
+    const [rows] = await pool.query(
+        `SELECT DISTINCT LOWER(walletAddress) AS walletAddress
+         FROM users
+         WHERE walletAddress IS NOT NULL AND walletAddress <> ''`
+    );
+    return rows.map((row) => row.walletAddress);
+};
+
+// Marks addresses as pushed to Alchemy once they've landed on ALL configured
+// webhooks. Column use is per user row; the IN (...) update covers them all.
+export const markAlchemySynced = async (walletAddresses) => {
+    const addresses = walletAddresses.map((address) => String(address).toLowerCase());
+    if (addresses.length === 0) return 0;
+
+    const placeholders = addresses.map(() => '?').join(', ');
+    const [result] = await pool.query(
+        `UPDATE users
+         SET alchemySynced = 1
+         WHERE LOWER(walletAddress) IN (${placeholders})`,
+        addresses
+    );
+    return result.affectedRows;
+};
+
+// Resets the flag so an address is re-pushed (e.g. after adding a new network
+// webhook that the address is not on yet). Re-pushing is idempotent.
+export const resetAlchemySynced = async (walletAddresses) => {
+    const addresses = walletAddresses.map((address) => String(address).toLowerCase());
+    if (addresses.length === 0) return 0;
+
+    const placeholders = addresses.map(() => '?').join(', ');
+    const [result] = await pool.query(
+        `UPDATE users
+         SET alchemySynced = 0
+         WHERE LOWER(walletAddress) IN (${placeholders})`,
+        addresses
+    );
+    return result.affectedRows;
 };

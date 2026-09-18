@@ -1,6 +1,6 @@
 import { queuedGet } from './apiQueueService.js';
 import { logger } from '../utils/logger.js';
-import { upsertPriceHistory, getPriceHistory, getAllPriceHistories, getLiveStatsChartData } from '../models/priceHistoryModel.js';
+import { upsertPriceHistory, getAllPriceHistories } from '../models/priceHistoryModel.js';
 import { getCoinsWithIdsFromDB } from '../models/tokensModel.js';
 
 const RANGE_CONFIG = {
@@ -76,109 +76,6 @@ export async function updatePriceHistoryForRange(rangeType) {
 //         await updatePriceHistoryForRange(range);
 //     }
 // }
-
-let symbolToIdCache = {
-    BDX: 'beldex',
-    BNB: 'binancecoin',
-    ETH: 'ethereum',
-    USDC: 'usd-coin',
-    USDT: 'tether',
-    WEETH: 'wrapped-eeth',
-    WSTETH: 'wrapped-steth',
-};
-
-async function getCoinGeckoId(symbol) {
-    const upperSymbol = symbol.toUpperCase();
-    if (symbolToIdCache[upperSymbol]) {
-        return symbolToIdCache[upperSymbol];
-    }
-    try {
-        const coins = await getCoinListWithIds();
-        for (const coin of coins) {
-            symbolToIdCache[coin.symbol] = coin.id;
-        }
-        return symbolToIdCache[upperSymbol] || null;
-    } catch (error) {
-        logger.error('Error fetching coin list for ID lookup: ' + error.message);
-        return null;
-    }
-}
-
-function formatSparkline(pricesJson, updatedAt) {
-    try {
-        const prices = JSON.parse(pricesJson);
-        if (!Array.isArray(prices)) return null;
-
-        const baseTime = updatedAt ? new Date(updatedAt).getTime() : Date.now();
-        return prices.map((price, index) => {
-            const timestamp = baseTime - (prices.length - 1 - index) * 3600 * 1000;
-            return [timestamp, price];
-        });
-    } catch (e) {
-        return null;
-    }
-}
-
-export async function getPriceHistoryWithFallback(symbol, rangeType) {
-    // 1. Try to get it from DB (token_price_history)
-    let data = await getPriceHistory(symbol, rangeType);
-
-    if (data) {
-        return data;
-    }
-
-    // 2. If not found in DB, and it's 1D, fall back to tokens_live_stats (batch sparkline)
-    if (rangeType === '1D') {
-        const liveStats = await getLiveStatsChartData(symbol);
-        if (liveStats && liveStats.chart_data_24h) {
-            const formatted = formatSparkline(liveStats.chart_data_24h, liveStats.updated_at);
-            if (formatted) {
-                logger.info(`Served ${symbol} (${rangeType}) chart using live stats sparkline`);
-                return {
-                    chart_data: JSON.stringify(formatted),
-                    updated_at: liveStats.updated_at
-                };
-            }
-        }
-    }
-
-    // 3. If still not found, fetch from CoinGecko dynamically
-    logger.info(`Chart data not found in DB for ${symbol} (${rangeType}). Fetching from CoinGecko...`);
-    const coinId = await getCoinGeckoId(symbol);
-    if (!coinId) {
-        return null;
-    }
-
-    const config = RANGE_CONFIG[rangeType];
-    const days = config ? config.days : 1;
-
-    try {
-        const chartDataStr = await fetchMarketChart(coinId, days);
-        await upsertPriceHistory(symbol, rangeType, chartDataStr);
-
-        return {
-            chart_data: chartDataStr,
-            updated_at: new Date()
-        };
-    } catch (error) {
-        logger.error(`Failed on-demand fetch for ${symbol} (${rangeType}): ${error.message}`);
-
-        // Final fallback: if CoinGecko request failed (e.g. 429), try to return the live stats sparkline as a last resort
-        const liveStats = await getLiveStatsChartData(symbol);
-        console.log(`Live stats for ${symbol}:`, liveStats);
-        if (liveStats && liveStats.chart_data_24h) {
-            const formatted = formatSparkline(liveStats.chart_data_24h, liveStats.updated_at);
-            if (formatted) {
-                logger.info(`Using live stats sparkline as 429 fallback for ${symbol} (${rangeType})`);
-                return {
-                    chart_data: JSON.stringify(formatted),
-                    updated_at: liveStats.updated_at
-                };
-            }
-        }
-        return null;
-    }
-}
 
 export const VALID_RANGES = ['1D', '1W', '1M', '1Y', 'ALL'];
 
