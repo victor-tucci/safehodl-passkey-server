@@ -14,6 +14,7 @@ import balanceRoutes from './routes/balanceRoutes.js';
 import bnsRoutes from './routes/bnsRoutes.js';
 import feedbackRoutes from './routes/feedbackRoutes.js';
 import webhookRoutes from "./routes/webhookRoutes.js";
+import transactionHistoryRoutes from './routes/transactionHistoryRoutes.js';
 
 import { stopCronJobs } from './services/scheduler.js';
 import pool from './config/db.js';
@@ -52,6 +53,9 @@ app.use('/api/bns-lookup', bnsRoutes);
 
 // Feedback routes
 app.use('/api/feedback', feedbackRoutes);
+
+// On-chain transaction history (Alchemy RPC stays server-side)
+app.use('/api/transactions', transactionHistoryRoutes);
 
 // Webhook routes
 app.use("/api/webhooks", webhookRoutes);

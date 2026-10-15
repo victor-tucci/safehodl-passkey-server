@@ -1,7 +1,7 @@
 import { logger } from '../utils/logger.js';
 import pool from '../config/db.js';
 
-export async function getSupportedTokensByChain(chainId) {
+export async function getSupportedTokensByChain(chainId){
     const connection = await pool.getConnection();
     try {
         const [rows] = await connection.execute(

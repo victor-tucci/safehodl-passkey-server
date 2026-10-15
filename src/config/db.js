@@ -12,6 +12,10 @@ const pool = mysql.createPool({
     waitForConnections: true,
     connectionLimit: 50,  // Adjust based on load (try 50-100)
     queueLimit: 0,        // 0 means no limit on queued queries
+    // Count matched rows on UPDATE, not just changed ones. Otherwise an
+    // idempotent re-registration (same expoPushToken as before) returns
+    // affectedRows=0 and registerPushToken misreports "User not found".
+    flags: ['FOUND_ROWS'],
 });
 
 logger.info('Connected to MySQL!');

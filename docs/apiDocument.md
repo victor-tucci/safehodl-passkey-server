@@ -19,6 +19,8 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | **GET** | `/api/bns-lookup/:name` | Resolve BNS name to ETH address |
 | **POST** | `/api/auth/validate-bns-name` | Validate and link BNS name to user |
 | **POST** | `/api/auth/remove-bns-name` | Remove BNS name from user |
+| **GET** | `/api/transactions/:address` | Get on-chain transaction history for a wallet |
+| **GET** | `/api/transactions/detail/:hash` | Get fee/gas details for one transaction |
 
 ## Authentication (`/api/auth`)
 
@@ -276,6 +278,100 @@ Fetch current prices and logos for a list of tokens.
 }
 ```
 
+
+## Transaction History (`/api/transactions`)
+
+All Alchemy JSON-RPC access (asset transfers, token metadata, block timestamps,
+receipts) happens in `src/services/transactionHistoryService.js` — clients only
+call these endpoints.
+
+### Get Transaction History
+Get the merged, deduplicated and time-sorted transfer history of a wallet
+across one or more chains (sent + received, native + ERC-20). The server fans
+out to every requested chain in parallel.
+
+**Endpoint:** `GET /api/transactions/:address?chains=<chain,chain,...>`
+
+**Parameters:**
+- `address`: The wallet address to check.
+- `chains` (query): Comma-separated list of `ethereum`, `sepolia`, `bsc`,
+  `amoy`. When `chains` is missing or empty, the legacy `chain=<name>` (single)
+  parameter is used instead. If neither yields a supported chain the request is
+  rejected with `400` (`No chains specified` / `Unsupported chain: <name>`).
+
+**Response (200 OK):**
+```json
+{
+  "transactions": [
+    {
+      "id": "0x...",
+      "hash": "0x...",
+      "type": "Sent",
+      "date": "Today",
+      "fullDate": "2026-10-08T04:53:00.000Z",
+      "fromTo": "To",
+      "from": "0x...",
+      "to": "0x...",
+      "address": "0x...",
+      "amount": "0.5",
+      "fee": "0.00002100",
+      "token": "ETH",
+      "tokenName": "Ethereum",
+      "category": "Native",
+      "network": "sepolia",
+      "timestamp": 1791435180000
+    }
+  ]
+}
+```
+*`network` carries the legacy history value (`sepolia`, `bsc testnet`, `amoy`);
+`fee` is `N/A` for ERC-20 rows (resolved on demand by the detail endpoint).*
+
+**Response (400 Bad Request):**
+```json
+{ "message": "Invalid address" }
+```
+or
+```json
+{ "message": "Unsupported chain: <chain>" }
+```
+
+---
+
+### Get Transaction Detail
+Get fee/gas details for a single transaction (used to resolve the fee of
+ERC-20 transfers, which carry none in the history rows).
+
+**Endpoint:** `GET /api/transactions/detail/:hash?network=<network>`
+
+**Parameters:**
+- `hash`: The transaction hash.
+- `network` (query): Any legacy or Alchemy network name (`sepolia`,
+  `eth-sepolia`, `bsc testnet`, `bnb-testnet`, `amoy`, `polygon-amoy`, ...).
+
+**Response (200 OK):**
+```json
+{
+  "detail": {
+    "transaction_fee": "0.000021",
+    "receipt_gas_used": "21000",
+    "gas_price": "1000000000",
+    "status": "0x1",
+    "blockNumber": "0xb5095b",
+    "hash": "0x..."
+  }
+}
+```
+*`detail` is `null` when the transaction cannot be found on-chain.*
+
+**Response (400 Bad Request):**
+```json
+{ "message": "Invalid transaction hash" }
+```
+or
+```json
+{ "message": "Unsupported network: <network>" }
+```
 
 ## Wallet Balance (`/api/balance`)
 

@@ -204,6 +204,30 @@ receiving side: `src/controllers/webhookController.js` normalizes
 `ADDRESS_ACTIVITY` payloads and `src/services/transactionService.js` maps matched
 transfers to user push notifications (see `docs/apiDocument.md`).
 
+# Transaction history (`/api/transactions`)
+
+The mobile app's transaction-history screen is backed entirely by this server —
+the app never talks to Alchemy directly.
+
+- `GET /api/transactions/:address?chains=<ethereum,bsc,amoy>` — merged,
+  deduplicated, time-sorted transfer list (native + ERC-20) across the
+  requested chains; the server fans out to each chain in parallel. When
+  `chains` is missing or empty, legacy `chain=<name>` (single) is used instead;
+  a request with no supported chain returns `400`.
+- `GET /api/transactions/detail/:hash?network=<network>` — fee/gas details for
+  one transaction.
+
+Both endpoints are `Cache-Control: no-store` and are documented in
+`docs/apiDocument.md`. Implementation:
+`src/services/transactionHistoryService.js`.
+
+## Environment variables
+
+| Variable | Description |
+| --- | --- |
+| `ALCHEMY_RPC_API_KEY` | Alchemy **app/RPC** API key used for JSON-RPC history calls. Required. |
+| `ALCHEMY_RPC_BASE_URL` | Optional RPC URL template with `{network}` / `{key}` placeholders — tests point it at a mock upstream. |
+
 
 
 
