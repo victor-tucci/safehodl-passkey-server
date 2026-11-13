@@ -2,12 +2,6 @@ import cron from 'node-cron';
 import { logger } from '../utils/logger.js';
 import { fetchCoinMarkets, fetchStableMetadata } from './coinsService.js';
 import { updatePriceHistoryForRange } from './priceHistoryService.js';
-import { ensureTokensSchema } from '../models/tokensModel.js';
-import { ensurePriceHistorySchema } from '../models/priceHistoryModel.js';
-import { ensureFeedbackSchema } from '../models/feedbackModel.js';
-import { ensureNotificationSchema } from '../models/notificationModel.js';
-import { ensureUsersSchema } from '../models/usersModel.js';
-import { loadTokenCache } from './tokenResolutionService.js';
 import { syncUnsyncedAddressesToWebhooks } from './alchemySyncService.js';
 
 const runningJobs = {
@@ -109,7 +103,10 @@ function register(expression, label, job) {
     logger.info(`Cron registered: ${label} — ${expression}`);
 }
 
+let stopping = false;
+
 export function stopCronJobs() {
+    stopping = true;
     for (const task of scheduledTasks) {
         try {
             task.stop();
@@ -121,6 +118,7 @@ export function stopCronJobs() {
 }
 
 function startCronJobs() {
+    if (stopping || scheduledTasks.length > 0) return;
     logger.success('Starting cron jobs...');
 
     // Market prices every 15 minutes
@@ -149,52 +147,48 @@ function startCronJobs() {
     register('0 3 * * 0', 'safeUpdatePriceHistory(ALL)', () => safeUpdatePriceHistory('ALL'));
 }
 
-(async () => {
-    try {
-        logger.info('Starting initial startup sync...');
+/**
+ * Background work started by server.js once the DB schema is ready and the
+ * HTTP server is listening. Never throws: each step logs its own failure and
+ * the next one still runs.
+ *
+ * Order matters:
+ *  1. Alchemy reconciliation + first market fetch — short, and what the API
+ *     needs to be useful.
+ *  2. Cron jobs. Previously they were only registered after the full backfill
+ *     below, which takes hours on CoinGecko's rate limit (250 coins x 5 ranges
+ *     at one request per 4s) — so prices and the hourly Alchemy reconciliation
+ *     did not refresh for hours after every restart. The per-job runningJobs
+ *     guards stop a cron tick from overlapping the backfill of the same job.
+ *  3. Metadata and price-history backfill.
+ */
+export async function startBackgroundJobs() {
+    logger.info('Starting initial startup sync...');
 
-        await ensureTokensSchema();
-        await ensurePriceHistorySchema();
-        await ensureFeedbackSchema();
-        await ensureNotificationSchema();
-        await ensureUsersSchema();
+    // Bulk-push every existing user wallet into the Alchemy webhook(s)
+    // once, then let the hourly cron keep it reconciled. This is the
+    // "initial migration" step — new addresses start with alchemySynced=0.
+    await safeSyncAlchemyAddresses();
 
-        logger.info('Database schema ensured');
+    await safeFetchCoinMarkets();
 
-        // Load token cache for notification service
-        await loadTokenCache();
+    startCronJobs();
 
-        // Bulk-push every existing user wallet into the Alchemy webhook(s)
-        // once, then let the hourly cron keep it reconciled. This is the
-        // "initial migration" step — new addresses start with alchemySynced=0.
-        await safeSyncAlchemyAddresses();
+    // Small delay to avoid API burst
+    await new Promise(r => setTimeout(r, 10000).unref());
 
-        // Step 1: Fetch market prices first
-        await safeFetchCoinMarkets();
-
-        // Step 2: Small delay to avoid API burst
-        await new Promise(r => setTimeout(r, 10000));
-
-        // Step 3: Fetch metadata
-        await safeFetchMetadata();
-
-        // Step 4: Update histories ONE BY ONE
-        await safeUpdatePriceHistory('1D');
-
-        await safeUpdatePriceHistory('1W');
-
-        await safeUpdatePriceHistory('1M');
-
-        await safeUpdatePriceHistory('1Y');
-
-        await safeUpdatePriceHistory('ALL');
-
-
-        // Start cron jobs ONLY AFTER startup sync finishes
-        startCronJobs();
-
-    } catch (error) {
-        logger.error('Startup initialization error: ' + error.message);
+    const backfill = [
+        () => safeFetchMetadata(),
+        () => safeUpdatePriceHistory('1D'),
+        () => safeUpdatePriceHistory('1W'),
+        () => safeUpdatePriceHistory('1M'),
+        () => safeUpdatePriceHistory('1Y'),
+        () => safeUpdatePriceHistory('ALL'),
+    ];
+    for (const step of backfill) {
+        if (stopping) return;
+        await step();
     }
-})();
 
+    logger.success('Initial startup sync finished');
+}

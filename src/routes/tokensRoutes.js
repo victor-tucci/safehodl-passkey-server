@@ -3,6 +3,8 @@ import { logger } from '../utils/logger.js';
 
 import { getGasToken, getSupportedSymbols, getPricesAndLogos, getCoinDetailsEndpoint, getChartData } from '../controllers/tokensController.js';
 import { getMylist } from '../utils/getMylist.js';
+import { AppError, badRequest, sendError } from '../utils/errors.js';
+import { isValidAddress } from '../utils/validators.js';
 const router = express.Router();
 
 // Use ETag caching to avoid sending unchanged cron-refreshed data.
@@ -23,15 +25,25 @@ router.get('/', cacheFor(3600), getSupportedSymbols);
 router.get('/balances/:address', async (req, res) => {
     logger.debug(() => `GET /api/tokens/balances ${req.params.address}`);
 
+    // Balances must never be cached — they change with every transaction.
+    res.set('Cache-Control', 'no-store');
+
     try {
         const address = req.params.address;
-        const rows = await getMylist(address);
-        // Balances must never be cached — they change with every transaction.
-        res.set('Cache-Control', 'no-store');
-        res.status(200).json({ rows });
+        if (!isValidAddress(address)) throw badRequest('Invalid address');
+
+        const { rows, failedChains, totalChains } = await getMylist(address);
+
+        // Every chain failed: an empty list here would be shown to the user
+        // as a zero balance, so report the outage instead.
+        if (failedChains.length === totalChains) {
+            throw new AppError(502, 'Unable to fetch balances right now', { code: 'BALANCE_UPSTREAM_FAILED' });
+        }
+
+        // failedChains is additive: rows for those chains are missing, not zero.
+        res.status(200).json({ rows, ...(failedChains.length > 0 ? { failedChains } : {}) });
     } catch (error) {
-        logger.error('Error fetching my tokens list:' + error.message);
-        res.status(500).json({ message: 'Internal server error' });
+        sendError(res, error, 'GET /api/tokens/balances');
     }
 });
 

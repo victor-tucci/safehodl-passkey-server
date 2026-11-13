@@ -46,13 +46,13 @@ export async function loadTokenCache() {
 }
 
 export function resolveTokenFromLog(chainId, contractAddress) {
-    if (!cacheLoaded) return null;
+    if (!cacheLoaded || typeof contractAddress !== 'string') return null;
     const key = `${chainId}:${contractAddress.toLowerCase()}`;
     return tokenCache.get(key) || null;
 }
 
 export function getChainId(network) {
-    if (!network) return null;
+    if (!network || typeof network !== 'string') return null;
     return NETWORK_TO_CHAIN[network.toLowerCase()] || null;
 }
 
@@ -61,8 +61,17 @@ export function getChainSymbol(chainId) {
 }
 
 export function isTransferEvent(log) {
-    return log && log.topics && log.topics.length >= 3 &&
-        log.topics[0] === TRANSFER_EVENT_SIGNATURE;
+    // Shape-check everything decodeTransferLog / resolveTokenFromLog touch, so
+    // a malformed log is skipped instead of throwing (a throw fails the whole
+    // webhook and makes Alchemy redeliver it indefinitely).
+    return Boolean(
+        log && typeof log === 'object' &&
+        Array.isArray(log.topics) && log.topics.length >= 3 &&
+        log.topics[0] === TRANSFER_EVENT_SIGNATURE &&
+        /^0x[a-fA-F0-9]{64}$/.test(log.topics[1]) &&
+        /^0x[a-fA-F0-9]{64}$/.test(log.topics[2]) &&
+        typeof log.address === 'string' && /^0x[a-fA-F0-9]{40}$/.test(log.address)
+    );
 }
 
 export function decodeTransferLog(log) {

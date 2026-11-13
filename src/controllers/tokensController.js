@@ -3,9 +3,15 @@ import { getSymbolsFromDB, getPricesAndLogosFromDB, getCoinDetails } from '../mo
 import { getAllPriceHistoriesWithFallback, VALID_RANGES } from '../services/priceHistoryService.js';
 import { fetchSingleMetadata } from '../services/coinsService.js';
 import { logger } from '../utils/logger.js';
+import { isValidSymbol } from '../utils/validators.js';
+
+const MAX_METADATA_TOKENS = 250;
 
 export async function getCoinDetailsEndpoint(req, res) {
     const { symbol } = req.params;
+    if (!isValidSymbol(symbol)) {
+        return res.status(400).json({ success: false, message: 'Invalid symbol' });
+    }
     try {
         const details = await getCoinDetails(symbol);
         if (details) {
@@ -25,6 +31,9 @@ export async function getCoinDetailsEndpoint(req, res) {
 
 export async function getGasToken(req, res) {
     const { network } = req.params;
+    if (!isValidSymbol(network)) {
+        return res.status(400).json({ message: 'Invalid network' });
+    }
     try {
         const networkLower = network.toLowerCase();
         const gasToken = await getGasTokens(networkLower);
@@ -56,13 +65,22 @@ export async function getSupportedSymbols(req, res) {
 
 export async function getPricesAndLogos(req, res) {
     try {
-        const { userId, tokens } = req.body;
+        const { userId, tokens } = req.body ?? {};
 
         if (!tokens || !Array.isArray(tokens)) {
             return res.status(400).json({ message: 'Tokens array is required' });
         }
+        if (tokens.length > MAX_METADATA_TOKENS) {
+            return res.status(400).json({ message: `At most ${MAX_METADATA_TOKENS} tokens per request` });
+        }
+        // Every element is bound into an SQL IN (...) list — strings only.
+        if (!tokens.every(isValidSymbol)) {
+            return res.status(400).json({ message: 'Tokens must be symbol strings' });
+        }
+        // Echoed back to the client: scalars only.
+        const safeUserId = ['string', 'number'].includes(typeof userId) ? userId : undefined;
 
-        const tokenList = tokens.map(token => typeof token === 'string' ? token.toUpperCase() : token);
+        const tokenList = [...new Set(tokens.map(token => token.toUpperCase()))];
         const prices = await getPricesAndLogosFromDB(tokenList);
 
         const notFoundTokens = tokenList.filter(token => !prices.some(price => price.symbol === token));
@@ -72,7 +90,7 @@ export async function getPricesAndLogos(req, res) {
 
         if (prices.length === 0) return res.status(400).json({ message: 'No prices found for any tokens' });
 
-        res.status(200).json({ userId: userId, metadata: prices, notFoundTokens: notFoundTokens });
+        res.status(200).json({ userId: safeUserId, metadata: prices, notFoundTokens: notFoundTokens });
 
     } catch (error) {
         logger.error('Error fetching prices:' + error.message);
@@ -83,6 +101,10 @@ export async function getPricesAndLogos(req, res) {
 export async function getChartData(req, res) {
     const { symbol } = req.params;
     logger.debug(() => `Received request for chart data: ${symbol} range=${req.query.range || 'all'}`);
+
+    if (!isValidSymbol(symbol)) {
+        return res.status(400).json({ success: false, message: 'Invalid symbol' });
+    }
 
 // Fetch only the requested chart ranges to reduce response size.
     const requestedRanges = req.query.range

@@ -49,6 +49,7 @@ async function sendExpoPush(expoPushToken, title, body, data = {}) {
                 data,
             },
             {
+                timeout: 10_000,
                 headers: {
                     Accept: 'application/json',
                     'Accept-Encoding': 'gzip, deflate',
@@ -68,6 +69,7 @@ async function checkExpoReceipt(ticketId) {
             EXPO_RECEIPTS_URL,
             { ids: [ticketId] },
             {
+                timeout: 10_000,
                 headers: {
                     Accept: 'application/json',
                     'Content-Type': 'application/json',
@@ -126,7 +128,6 @@ export async function sendReceiveNotification({
         return { notificationId, delivered: false };
     }
 
-    logger.debug(() => `Sending push to token: ${pushToken}`);
 
     try {
         const result = await sendExpoPush(pushToken, title, body, {
@@ -147,16 +148,27 @@ export async function sendReceiveNotification({
 
         // Check receipt asynchronously (fire-and-forget)
         if (ticketId) {
-            setTimeout(async () => {
-                const receipt = await checkExpoReceipt(ticketId);
-                logger.debug(() => `Expo receipt for ${ticketId}: ${JSON.stringify(receipt)}`);
-                if (receipt?.status === 'error') {
-                    await updateDeliveryStatus(notificationId, 'failed', ticketId);
-                    if (receipt.message === 'DeviceNotRegistered') {
-                        await cleanupStaleToken(userId);
+            const receiptTimer = setTimeout(async () => {
+                // Runs detached from any request: nothing may escape as an
+                // unhandled rejection.
+                try {
+                    const receipt = await checkExpoReceipt(ticketId);
+                    logger.debug(() => `Expo receipt for ${ticketId}: ${JSON.stringify(receipt)}`);
+                    if (receipt?.status === 'error') {
+                        await updateDeliveryStatus(notificationId, 'failed', ticketId);
+                        // Expo reports the reason in details.error; older
+                        // responses carried it in message.
+                        if (receipt.details?.error === 'DeviceNotRegistered' ||
+                            receipt.message === 'DeviceNotRegistered') {
+                            await cleanupStaleToken(userId);
+                        }
                     }
+                } catch (error) {
+                    logger.error('Expo receipt check failed: ' + error.message);
                 }
             }, RECEIPT_CHECK_DELAY_MS);
+            // Do not keep the process alive during shutdown for a receipt check.
+            receiptTimer.unref();
         }
 
         logger.info(`Receive notification sent: ${title} (user ${userId})`);

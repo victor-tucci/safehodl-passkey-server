@@ -4,6 +4,20 @@ npm install
 npm start
 ```
 
+Requires Node >= 20.10. `env.example` documents every setting. On startup the
+server validates its configuration, connects to MySQL, creates/migrates its
+tables (`users`, `tokens*`, `token_price_history`, `feedback`, `notifications`,
+`supported_tokens`, `gas_tokens`)
+and only then starts listening; a bad config or unreachable database exits
+with an error. `gas_tokens` and `supported_tokens` are created empty; their rows are
+managed by hand (seed SQL in `src/models/supportedTokensModel.js`).
+
+Tests: `npm test` (`test:alchemy` needs a MySQL database; `test:security` and
+`test:history` do not).
+
+Security model, the opt-in passkey login (`AUTH_REQUIRED`) and open items are
+described in `docs/SECURITY_REVIEW.md` and `docs/apiDocument.md`.
+
 
 # Create table for users
 
@@ -160,12 +174,12 @@ in sync with the DB.
 
 | Variable | Description |
 | --- | --- |
-| `ALCHEMY_API_KEY` | Alchemy app API key (same key used for RPC) |
+| `ALCHEMY_API_KEY` | Alchemy Notify auth token (sent as `X-Alchemy-Token`) |
 | `ALCHEMY_WEBHOOK_ID_SEPOLIA` | Webhook ID for Ethereum Sepolia (leave empty if unused) |
 | `ALCHEMY_WEBHOOK_ID_BSC_TESTNET` | Webhook ID for BSC testnet |
 | `ALCHEMY_WEBHOOK_ID_BSC_MAINNET` | Webhook ID for BSC mainnet |
 | `ALCHEMY_SYNC_BATCH_SIZE` | Addresses per PATCH call (default `500`) |
-| `ALCHEMY_WEBHOOK_SECRET` | Already used for HMAC-verifying incoming webhooks |
+| `ALCHEMY_WEBHOOK_SECRET` | Signing key(s) for HMAC-verifying incoming webhooks. Each webhook has its own key — comma-separate them |
 
 One webhook per network is expected; each is configured once in the Alchemy
 dashboard (or created via the Notify API) and its ID is set in `.env`.

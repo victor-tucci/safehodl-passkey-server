@@ -81,11 +81,13 @@ export const alchemyWebhook = async (req, res) => {
         logger.info(`[WEBHOOK] Processed ${payloads.length} payload(s)`);
         return res.status(200).json({ received: true });
     } catch (error) {
-        logger.error('[WEBHOOK] Processing failed: ' + error.message);
+        logger.error('[WEBHOOK] Processing failed: ' + (error.stack || error.message));
 
+        // Non-2xx makes Alchemy redeliver; the unique index on notifications
+        // keeps the retry from producing duplicate pushes.
         return res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Webhook processing failed'
         });
     }
 };

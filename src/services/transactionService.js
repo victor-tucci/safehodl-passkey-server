@@ -24,7 +24,7 @@ export const processTransactionWebhook = async (payload) => {
     // transactionHash feeds the uniq_notification_event dedup key. A NULL or
     // malformed value here could let MySQL unique index treat every row as
     // distinct, so malformed webhooks are dropped before reaching the insert.
-    if (!/^0x[a-fA-F0-9]{64}$/.test(transactionHash)) {
+    if (typeof transactionHash !== 'string' || !/^0x[a-fA-F0-9]{64}$/.test(transactionHash)) {
         logger.warn(`Invalid transactionHash: ${transactionHash}`);
         return;
     }
@@ -85,7 +85,8 @@ export const processTransactionWebhook = async (payload) => {
     }
 
     // Process native transfer (if value > 0 AND recipient is SafeHODL wallet)
-    if (rawValue && isValidAmount(rawValue)) {
+    // `to` is null for contract creations; only look up real addresses.
+    if (rawValue && isValidAmount(rawValue) && typeof to === 'string' && /^0x[a-fA-F0-9]{40}$/.test(to)) {
         const nativeValue = BigInt(rawValue);
         if (nativeValue > 0n) {
             const user = await findUserByWalletAddress(to);

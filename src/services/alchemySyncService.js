@@ -1,5 +1,4 @@
 import { markAlchemySynced, getUnsyncedWalletAddresses } from '../models/usersModel.js';
-import { retryWithBackoff } from '../utils/retryHelper.js';
 import { logger } from '../utils/logger.js';
 import {
     getConfiguredWebhooks,
@@ -11,7 +10,9 @@ import {
 // marks them synced in the DB. Returns the list of addresses that are now
 // synced to all configured webhooks ([] when any webhook failed).
 export async function syncWalletsToWebhooks(addresses, options = {}) {
-    const { batchSize = 500, betweenBatchDelayMs = 250 } = options;
+    // `retry` overrides the per-request backoff (signup passes a short one so
+    // the HTTP response is not held up by a slow or failing Alchemy).
+    const { batchSize = 500, betweenBatchDelayMs = 250, retry } = options;
     const webhooks = getConfiguredWebhooks();
 
     if (webhooks.length === 0) {
@@ -42,10 +43,10 @@ export async function syncWalletsToWebhooks(addresses, options = {}) {
         // = 0 so the startup/hourly reconciliation retries it.
         for (const webhook of webhooks) {
             try {
-                await retryWithBackoff(
-                    () => syncAddressesToWebhook(webhook.webhookId, batch, { betweenBatchDelayMs }),
-                    { retries: 5, initialDelay: 2000, factor: 2, maxDelay: 30000 }
-                );
+                // syncAddressesToWebhook already retries 429/5xx with backoff.
+                // Wrapping it in a second retry loop multiplied the attempts
+                // (6 x 6) and could block for many minutes on an outage.
+                await syncAddressesToWebhook(webhook.webhookId, batch, { betweenBatchDelayMs, retry });
             } catch (error) {
                 batchOk = false;
                 logger.error(

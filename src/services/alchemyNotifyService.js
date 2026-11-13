@@ -59,6 +59,7 @@ async function requestAlchemy(path, { method = 'GET', data, params } = {}) {
         method,
         params,
         data,
+        timeout: 15_000,
         headers: {
             'Content-Type': 'application/json',
             'X-Alchemy-Token': API_KEY,
@@ -167,7 +168,11 @@ export async function addAddressesToWebhook(webhookId, addresses) {
 // Returns the number of addresses handed to Alchemy (valid + deduped), so the
 // caller can decide what to mark as synced.
 export async function syncAddressesToWebhook(webhookId, addresses, options = {}) {
-    const { batchSize = DEFAULT_BATCH_SIZE, betweenBatchDelayMs = 250 } = options;
+    const {
+        batchSize = DEFAULT_BATCH_SIZE,
+        betweenBatchDelayMs = 250,
+        retry = { retries: 5, initialDelay: 2000, factor: 2, maxDelay: 30000 },
+    } = options;
     const cleaned = cleanAddresses(addresses);
     if (cleaned.length === 0) return { webhookId, added: 0 };
 
@@ -179,7 +184,7 @@ export async function syncAddressesToWebhook(webhookId, addresses, options = {})
         // 429/5xx are retried with backoff; 4xx errors surface immediately.
         await retryWithBackoff(
             () => addAddressesToWebhook(webhookId, batch),
-            { retries: 5, initialDelay: 2000, factor: 2, maxDelay: 30000 }
+            retry
         );
 
         added += batch.length;

@@ -1,4 +1,5 @@
 import pool from '../config/db.js';
+import { ensureColumns } from '../utils/schemaHelpers.js';
 
 // Creates the users table (fresh installs) and back-fills the alchemySynced
 // column on existing databases. MySQL has no ADD COLUMN IF NOT EXISTS, so the
@@ -24,19 +25,18 @@ export const ensureUsersSchema = async () => {
         )
     `);
 
-    const [columns] = await pool.query(
-        `SELECT COUNT(*) AS n
-         FROM information_schema.columns
-         WHERE table_schema = DATABASE()
-           AND table_name = 'users'
-           AND column_name = 'alchemySynced'`
-    );
+    // Older databases were created before some of these columns existed.
+    // Add whichever are missing (no AFTER clause: it fails when the column it
+    // points at is itself missing, which is what broke startup before).
+    const expectedColumns = {
+        bnsName: 'VARCHAR(255)',
+        bnsVerified: 'TINYINT(1) DEFAULT 0',
+        walletAddress: 'VARCHAR(255)',
+        alchemySynced: 'TINYINT(1) DEFAULT 0',
+        expoPushToken: 'TEXT',
+    };
 
-    if (columns[0].n === 0) {
-        await pool.query(
-            'ALTER TABLE users ADD COLUMN alchemySynced TINYINT(1) DEFAULT 0 AFTER walletAddress'
-        );
-    }
+    await ensureColumns('users', expectedColumns);
 };
 
 // pool.query() handles connection management for single queries.
@@ -65,10 +65,11 @@ export const updateExpoPushToken = async (rawId, expoPushToken) => {
 };
 
 export const updateBnsName = async (rawId, bnsName) => {
-    await pool.query(
+    const [result] = await pool.query(
         'UPDATE users SET bnsName = ?, bnsVerified = true WHERE rawId = ?',
         [bnsName, rawId]
     );
+    return result.affectedRows;
 };
 
 export const deleteBnsName = async (rawId) => {

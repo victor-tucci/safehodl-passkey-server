@@ -8,6 +8,8 @@ import {
     isValidTxHash,
 } from '../services/transactionHistoryService.js';
 
+const MAX_CHAINS_PER_REQUEST = 8;
+
 // `chains=ethereum,bsc,amoy` (preferred) or legacy `chain=ethereum`.
 // The legacy `chain` parameter is honoured when `chains` is missing or empty;
 // if neither yields a valid chain the request is rejected with a 400.
@@ -33,6 +35,10 @@ export const getTransactionsEndpoint = async (req, res) => {
     }
     if (chains.length === 0) {
         return res.status(400).json({ message: 'No chains specified' });
+    }
+    // Each chain costs several upstream RPC calls; cap the fan-out one request can trigger.
+    if (chains.length > MAX_CHAINS_PER_REQUEST) {
+        return res.status(400).json({ message: `At most ${MAX_CHAINS_PER_REQUEST} chains per request` });
     }
 
     const unsupported = chains.find(chain => !isSupportedChain(chain));

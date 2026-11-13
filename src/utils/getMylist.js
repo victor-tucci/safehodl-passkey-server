@@ -89,7 +89,9 @@ async function fetchBalances(chain, address) {
             code: error.code,
         }));
         logger.debug(() => `Full error: ${error.stack || error}`);
-        return [];
+        // Rethrow: returning [] here made an RPC outage indistinguishable
+        // from an empty wallet. getMylist reports the chain as failed.
+        throw error;
     }
 }
 
@@ -101,13 +103,19 @@ const BALANCE_CACHE_TTL_MS = 3000;
 const balanceCache = new Map();
 const inFlightBalances = new Map();
 
+const MAX_CACHED_WALLETS = 5000;
+
+// Returns { rows, failedChains, totalChains }. `failedChains` lists the chains
+// whose lookup failed (their rows are absent, not zero).
 export const getMylist = async (address) => {
-    if (!address) return [];
+    if (!address || typeof address !== 'string') {
+        return { rows: [], failedChains: [], totalChains: chains.length };
+    }
     const key = address.toLowerCase();
 
     const cached = balanceCache.get(key);
     if (cached && Date.now() - cached.at < BALANCE_CACHE_TTL_MS) {
-        return cached.rows;
+        return cached.result;
     }
 
     if (inFlightBalances.has(key)) {
@@ -120,14 +128,31 @@ export const getMylist = async (address) => {
         const results = await Promise.allSettled(
             chains.map(chain => fetchBalances(chain, address))
         );
-        console.debug(() => `getMylist() results: ${JSON.stringify(results)}`);
         const rows = results
             .filter(r => r.status === 'fulfilled')
             .map(r => r.value)
             .flat();
+        const failedChains = chains
+            .filter((_, index) => results[index].status === 'rejected')
+            .map(chain => chain.name);
 
-        balanceCache.set(key, { rows, at: Date.now() });
-        return rows;
+        const result = { rows, failedChains, totalChains: chains.length };
+
+        // Only complete results are cached, so a transient RPC failure is
+        // retried on the next request instead of being served for the TTL.
+        if (failedChains.length === 0) {
+            // Entries are only read while fresh; drop stale ones so the map
+            // cannot grow with every address ever queried.
+            if (balanceCache.size >= MAX_CACHED_WALLETS) {
+                const now = Date.now();
+                for (const [cachedKey, entry] of balanceCache) {
+                    if (now - entry.at >= BALANCE_CACHE_TTL_MS) balanceCache.delete(cachedKey);
+                }
+                if (balanceCache.size >= MAX_CACHED_WALLETS) balanceCache.clear();
+            }
+            balanceCache.set(key, { result, at: Date.now() });
+        }
+        return result;
     })();
     inFlightBalances.set(key, promise);
     try {

@@ -50,7 +50,8 @@ export async function fetchStableMetadata() {
     try {
         // First get the list of top 250 coins to get their IDs
         const response = await queuedGet('https://api.coingecko.com/api/v3/coins/markets', {
-            params: { vs_currency: 'usd', order: 'market_cap_desc', per_page: 250, page: 1, sparkline: false }
+            params: { vs_currency: 'usd', order: 'market_cap_desc', per_page: 250, page: 1, sparkline: false },
+            timeout: 10000
         });
 
         const metadataArray = [];
@@ -98,6 +99,12 @@ export async function fetchStableMetadata() {
 // Prevent duplicate metadata fetches from queuing multiple RPC jobs.
 const inFlightMetadata = new Set();
 
+// The details endpoint triggers this for any coin without metadata. Without a
+// cooldown, repeatedly requesting such a coin would keep the (rate-limited,
+// shared) CoinGecko queue busy and starve the price cron jobs.
+const METADATA_RETRY_COOLDOWN_MS = 10 * 60 * 1000;
+const lastMetadataAttempt = new Map();
+
 export async function fetchSingleMetadata(symbol) {
     const upperSymbol = symbol.toUpperCase();
 
@@ -105,6 +112,11 @@ export async function fetchSingleMetadata(symbol) {
         logger.debug(() => `On-demand metadata for ${upperSymbol} already in flight, skipping`);
         return;
     }
+    const lastAttempt = lastMetadataAttempt.get(upperSymbol);
+    if (lastAttempt && Date.now() - lastAttempt < METADATA_RETRY_COOLDOWN_MS) return;
+    if (lastMetadataAttempt.size > 5000) lastMetadataAttempt.clear();
+    lastMetadataAttempt.set(upperSymbol, Date.now());
+
     inFlightMetadata.add(upperSymbol);
 
     try {

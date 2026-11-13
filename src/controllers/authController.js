@@ -1,58 +1,137 @@
-import { findUserByRawId, createUser, updateExpoPushToken } from '../models/usersModel.js';
+import { findUserByRawId, findUserByWalletAddress, createUser, updateExpoPushToken } from '../models/usersModel.js';
 import { syncWalletsToWebhooks } from '../services/alchemySyncService.js';
+import { issueChallenge, verifyAssertion, issueToken } from '../services/authService.js';
+import { generateEthAddress } from '../utils/ethAddressGenerator.js';
+import { config } from '../config/env.js';
+import { badRequest, unauthorized, unavailable, AppError, sendError } from '../utils/errors.js';
+import {
+    isValidRawId, isValidName, isValidAddress, isValidExpoPushToken, parsePubkeyCoordinate,
+} from '../utils/validators.js';
 import { logger } from '../utils/logger.js';
+
+const DUPLICATE_ENTRY = 'ER_DUP_ENTRY';
+
+// The wallet is a counterfactual SafeHodl account derived from the passkey
+// public key. Without this check a caller could register someone else's wallet
+// address under their own credential and receive that wallet's notifications.
+async function assertWalletMatchesPubkey(walletAddress, xHex, yHex) {
+    let derived;
+    try {
+        derived = await generateEthAddress(`0x${xHex}`, `0x${yHex}`);
+    } catch (error) {
+        logger.error(`[REGISTER] Could not derive wallet address: ${error.message}`);
+        throw unavailable('Unable to verify wallet address right now, please retry');
+    }
+    if (!derived || String(derived).toLowerCase() !== walletAddress.toLowerCase()) {
+        logger.warn(`[REGISTER] walletAddress ${walletAddress} does not match derived ${derived}`);
+        throw badRequest('walletAddress does not match the passkey public key');
+    }
+}
+
+// Pushing the wallet to Alchemy must never fail or stall the signup itself:
+// one quick attempt here, and the hourly reconciliation retries the rest.
+async function syncNewWallet(walletAddress) {
+    try {
+        const synced = await syncWalletsToWebhooks([walletAddress], {
+            retry: { retries: 1, initialDelay: 500 },
+        });
+        if (synced.length === 1) {
+            logger.info(`[ALCHEMY] New wallet ${walletAddress} added to webhook(s) at signup`);
+        } else {
+            logger.warn(
+                `[ALCHEMY] Wallet ${walletAddress} NOT added to webhook(s) yet — will be retried by reconciliation`
+            );
+        }
+    } catch (error) {
+        logger.error(`[ALCHEMY] Signup sync failed for ${walletAddress}: ${error.message} — will be retried by reconciliation`);
+    }
+}
 
 export const register = async (req, res) => {
     try {
-        const { name, rawId, X, Y, walletAddress } = req.body;
+        const { name, rawId, X, Y, walletAddress } = req.body ?? {};
 
-        if (!name || !rawId || typeof X !== 'string' || typeof Y !== 'string') {
-            return res.status(400).json({ message: 'Missing or invalid required fields' });
+        const pubkeyX = parsePubkeyCoordinate(X);
+        const pubkeyY = parsePubkeyCoordinate(Y);
+        if (!isValidName(name) || !isValidRawId(rawId) || !pubkeyX || !pubkeyY) {
+            throw badRequest('Missing or invalid required fields');
+        }
+
+        const hasWallet = walletAddress != null && walletAddress !== '';
+        if (hasWallet && !isValidAddress(walletAddress)) {
+            throw badRequest('Invalid walletAddress');
         }
 
         const existingUser = await findUserByRawId(rawId);
-        if (existingUser) return res.status(400).json({ message: 'User already exists' });
+        if (existingUser) throw badRequest('User already exists');
 
-        const cleanX = X.startsWith('0x') ? X.slice(2) : X;
-        const cleanY = Y.startsWith('0x') ? Y.slice(2) : Y;
-        const pubkeyX = Buffer.from(cleanX, 'hex');
-        const pubkeyY = Buffer.from(cleanY, 'hex');
-
-        await createUser(name, rawId, pubkeyX, pubkeyY, walletAddress);
-
-        // Keep the monitored Alchemy webhook(s) in sync with the DB as soon as
-        // a wallet exists. Registration still succeeds if this fails — the new
-        // address is left with alchemySynced = 0 and the hourly reconciliation
-        // cron / next startup pushes it to Alchemy.
-        if (walletAddress && typeof walletAddress === 'string') {
-            const synced = await syncWalletsToWebhooks([walletAddress]);
-            if (synced.length === 1) {
-                logger.info(`[ALCHEMY] New wallet ${walletAddress} added to webhook(s) at signup`);
-            } else {
-                logger.warn(
-                    `[ALCHEMY] Wallet ${walletAddress} NOT added to webhook(s) yet — will be retried by reconciliation`
-                );
+        if (hasWallet) {
+            if (config.verifyWalletOnRegister) {
+                await assertWalletMatchesPubkey(walletAddress, pubkeyX.toString('hex'), pubkeyY.toString('hex'));
             }
+            if (await findUserByWalletAddress(walletAddress)) {
+                throw badRequest('Wallet address already registered');
+            }
+        }
+
+        try {
+            await createUser(name.trim(), rawId, pubkeyX, pubkeyY, hasWallet ? walletAddress : null);
+        } catch (error) {
+            // Two concurrent registrations can both pass the checks above; the
+            // UNIQUE keys (rawId, pubkeyX, pubkeyY) arbitrate.
+            if (error?.code === DUPLICATE_ENTRY) throw badRequest('User already exists');
+            throw error;
+        }
+
+        if (hasWallet) {
+            await syncNewWallet(walletAddress);
         } else {
             logger.warn(`[ALCHEMY] Registration for rawId=${rawId} had no walletAddress to monitor`);
         }
 
         res.status(201).json({ message: 'User registered successfully', rawId: rawId });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        sendError(res, error, 'register');
+    }
+};
+
+// POST /api/auth/challenge { rawId } -> { challenge, expiresIn }
+// A challenge is issued whether or not the rawId exists, so this endpoint
+// cannot be used to probe which credential ids are registered.
+export const challenge = async (req, res) => {
+    try {
+        const { rawId } = req.body ?? {};
+        if (!isValidRawId(rawId)) throw badRequest('rawId is required');
+
+        res.set('Cache-Control', 'no-store');
+        res.status(200).json(issueChallenge(rawId));
+    } catch (error) {
+        sendError(res, error, 'challenge');
     }
 };
 
 export const login = async (req, res) => {
     try {
-        const { rawId } = req.body;
+        const { rawId, assertion } = req.body ?? {};
+        if (!isValidRawId(rawId)) throw badRequest('Invalid credentials');
+
         const user = await findUserByRawId(rawId);
-        if (!user) return res.status(400).json({ message: 'Invalid credentials' });
+        if (!user) throw badRequest('Invalid credentials');
+
+        // Passkey proof. Optional while AUTH_REQUIRED is off (legacy clients
+        // send only rawId); when supplied it is always verified.
+        let session = null;
+        if (assertion != null) {
+            verifyAssertion({ rawId, pubkeyX: user.pubkeyX, pubkeyY: user.pubkeyY, assertion });
+            session = issueToken(user);
+        } else if (config.auth.required) {
+            throw unauthorized('Passkey assertion required', { code: 'ASSERTION_REQUIRED' });
+        }
 
         const pubkeyXHex = "0x" + user.pubkeyX.toString('hex');
         const pubkeyYHex = "0x" + user.pubkeyY.toString('hex');
 
-        logger.info(`Login: rawId=${user.rawId} name=${user.name} pubkeyX=${pubkeyXHex} pubkeyY=${pubkeyYHex} bnsVerified=${user.bnsVerified} walletAddress=${user.walletAddress}`);
+        logger.info(`Login: rawId=${user.rawId} walletAddress=${user.walletAddress} verified=${Boolean(session)}`);
 
         const data = {
             name: user.name,
@@ -64,20 +143,22 @@ export const login = async (req, res) => {
             walletAddress: user.walletAddress,
         }
 
-        res.status(200).json({ message: 'Login successful', data });
+        res.set('Cache-Control', 'no-store');
+        res.status(200).json({ message: 'Login successful', data, ...(session || {}) });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        sendError(res, error, 'login');
     }
 };
 
 export const registerPushToken = async (req, res) => {
     try {
-        const { rawId, expoPushToken } = req.body;
+        const { rawId, expoPushToken } = req.body ?? {};
 
         if (!rawId || !expoPushToken) {
-            return res.status(400).json({
-                message: "rawId and expoPushToken are required"
-            });
+            throw badRequest("rawId and expoPushToken are required");
+        }
+        if (!isValidRawId(rawId) || !isValidExpoPushToken(expoPushToken)) {
+            throw badRequest("Invalid rawId or expoPushToken");
         }
 
         const affected = await updateExpoPushToken(rawId, expoPushToken);
@@ -85,9 +166,7 @@ export const registerPushToken = async (req, res) => {
         // Without this, an unknown rawId returned 200 and the client believed
         // it was registered for push while the server had stored nothing.
         if (affected === 0) {
-            return res.status(404).json({
-                message: "User not found for the supplied rawId"
-            });
+            throw new AppError(404, "User not found for the supplied rawId");
         }
 
         return res.status(200).json({
@@ -95,8 +174,6 @@ export const registerPushToken = async (req, res) => {
         });
 
     } catch (error) {
-        return res.status(500).json({
-            message: error.message
-        });
+        return sendError(res, error, 'registerPushToken');
     }
 };

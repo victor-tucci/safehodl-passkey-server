@@ -208,7 +208,8 @@ function randomPubkeyHex() {
     // pubkeyX/pubkeyY as utf8mb4 VARCHAR(255), so fully random bytes are
     // rejected by MySQL's charset validation (pre-existing quirk, unrelated
     // to the Alchemy sync feature under test).
-    const bytes = crypto.randomBytes(64).map((b) => 0x41 + (b % 0x3e));
+    // 32 bytes: register() only accepts real P-256 coordinate lengths.
+    const bytes = crypto.randomBytes(32).map((b) => 0x41 + (b % 0x3e));
     return '0x' + bytes.toString('hex');
 }
 

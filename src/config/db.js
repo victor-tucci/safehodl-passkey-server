@@ -1,22 +1,34 @@
 import mysql from 'mysql2/promise';
-import dotenv from 'dotenv';
-import { logger } from '../utils/logger.js';
-
-dotenv.config();
+import { config } from './env.js';
 
 const pool = mysql.createPool({
-    host: process.env.DB_HOST || 'localhost',
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASS || '',
-    database: process.env.DB_NAME || 'testDB',
+    ...config.db,
     waitForConnections: true,
-    connectionLimit: 50,  // Adjust based on load (try 50-100)
     queueLimit: 0,        // 0 means no limit on queued queries
+    connectTimeout: 10_000,
+    // Never expand a JS object bound to a `?` into `key` = 'value' SQL.
+    // mysql2 releases that escape with sqlstring turn a JSON body like
+    // {"rawId": {"rawId": 1}} into `WHERE rawId = `rawId` = 1`, which matches
+    // every row. The currently locked release (3.22.x) already stringifies
+    // objects in that position; this keeps it that way whatever version the
+    // ^3.12.0 range resolves to. Request validation rejects such bodies first.
+    stringifyObjects: true,
     // Count matched rows on UPDATE, not just changed ones. Otherwise an
     // idempotent re-registration (same expoPushToken as before) returns
     // affectedRows=0 and registerPushToken misreports "User not found".
     flags: ['FOUND_ROWS'],
 });
 
-logger.info('Connected to MySQL!');
+// createPool() is lazy — nothing is connected until the first query. Call this
+// at startup so a wrong host/password fails fast with a clear message instead
+// of surfacing later as 500s.
+export async function assertDatabaseConnection() {
+    const connection = await pool.getConnection();
+    try {
+        await connection.ping();
+    } finally {
+        connection.release();
+    }
+}
+
 export default pool;

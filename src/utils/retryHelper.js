@@ -31,7 +31,15 @@ export async function retryWithBackoff(
 
             const status = error?.response?.status;
 
+            // No HTTP response at all: the request died in transit (timeout,
+            // reset, DNS hiccup). Safe to retry for the idempotent calls this
+            // helper is used for.
+            const networkError =
+                !error?.response &&
+                ['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EAI_AGAIN', 'EPIPE'].includes(error?.code);
+
             const retryable =
+                networkError ||
                 status === 429 ||
                 status === 500 ||
                 status === 502 ||

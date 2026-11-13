@@ -23,6 +23,7 @@ export async function ensurePriceHistorySchema() {
         schemaChecked = true;
     } catch (error) {
         logger.error('Error ensuring price history schema: ' + error.message);
+        throw error;
     } finally {
         connection.release();
     }
@@ -42,6 +43,8 @@ export async function upsertPriceHistory(symbol, rangeType, chartData) {
         await connection.execute(query, [symbol.toUpperCase(), rangeType, chartData]);
     } catch (error) {
         logger.error(`Error upserting price history for ${symbol} ${rangeType}: ${error.message}`);
+        // Rethrow so the cron counts this coin as failed, not as updated.
+        throw error;
     } finally {
         connection.release();
     }
@@ -71,6 +74,6 @@ export async function getAllPriceHistories(symbol, rangeTypes = null) {
         return rows;
     } catch (error) {
         logger.error(`Error fetching all price histories for ${symbol}: ${error.message}`);
-        return [];
+        throw error;
     }
 }

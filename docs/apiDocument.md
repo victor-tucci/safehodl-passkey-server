@@ -7,7 +7,11 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | **POST** | `/api/auth/register` | Register a new user |
-| **POST** | `/api/auth/login` | Login user |
+| **POST** | `/api/auth/challenge` | Get a one-time passkey login challenge |
+| **POST** | `/api/auth/login` | Login user (optionally with a passkey assertion) |
+| **POST** | `/api/auth/register-push-token` | Save the Expo push token (protected) |
+| **POST** | `/api/feedback/submit` | Submit feedback (protected) |
+| **GET** | `/health` | Liveness / DB readiness probe |
 | **GET** | `/api/tokens/gas/:network` | Get gas tokens for a network |
 | **GET** | `/api/tokens/` | Get list of supported symbols |
 | **GET** | `/api/tokens/balances/:address` | Get token balances across chains (Alchemy) |
@@ -22,6 +26,44 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | **GET** | `/api/transactions/:address` | Get on-chain transaction history for a wallet |
 | **GET** | `/api/transactions/detail/:hash` | Get fee/gas details for one transaction |
 
+## Errors, limits and authentication
+
+- Every error body is `{ "message": "..." }`, sometimes with a machine-readable
+  `code`. 5xx responses never contain internal details.
+- `400` invalid input (including malformed JSON) · `401` missing/invalid token
+  or assertion · `403` token belongs to another user · `413` body too large ·
+  `429` rate limit exceeded · `502`/`503` an upstream (RPC, BNS node) is down.
+- Rate limits are per IP per minute: 300 for the API, 30 for `/api/auth/*`,
+  10 for `/api/feedback/submit` (configurable, see `env.example`).
+
+### Passkey login and Bearer tokens
+
+1. `POST /api/auth/challenge` with `{ "rawId": "..." }` returns
+   `{ "challenge": "<base64url>", "expiresIn": 120 }`. A challenge is single
+   use and only valid for that `rawId`.
+2. Sign it with the passkey and send the result to `POST /api/auth/login`:
+   ```json
+   {
+     "rawId": "Credential_ID_String",
+     "assertion": {
+       "clientDataJSON": "<base64url>",
+       "authenticatorData": "<base64url>",
+       "signature": "<base64url>"
+     }
+   }
+   ```
+   The response is the normal login response plus `"token"` and `"expiresIn"`
+   (seconds). A rejected assertion returns `401` with code `INVALID_ASSERTION`.
+3. Send `Authorization: Bearer <token>` on the protected endpoints:
+   `/api/auth/register-push-token`, `/api/auth/validate-bns-name`,
+   `/api/auth/remove-bns-name`, `/api/feedback/submit`. The token must belong
+   to the `rawId` in the body (`rawId` may be omitted when a token is sent).
+
+`AUTH_REQUIRED=false` (default): steps 1–3 are optional and the legacy
+rawId-only requests keep working. `AUTH_REQUIRED=true`: login without an
+assertion returns `401 ASSERTION_REQUIRED`, protected endpoints without a token
+return `401 AUTH_REQUIRED`.
+
 ## Authentication (`/api/auth`)
 
 ### Register User
@@ -35,9 +77,12 @@ Register a new user with their passkey credentials.
   "name": "User Name",
   "rawId": "Credential_ID_String",
   "X": "0xPublic_Key_X_Coordinate_Hex",
-  "Y": "0xPublic_Key_Y_Coordinate_Hex"
+  "Y": "0xPublic_Key_Y_Coordinate_Hex",
+  "walletAddress": "0xSmart_Account_Address"
 }
 ```
+`X` and `Y` must be 32-byte hex (optional `0x`). `walletAddress` is optional;
+when present it must be a valid address that is not already registered.
 
 **Response (201 Created):**
 ```json
@@ -171,6 +216,9 @@ Fetch the ETH address associated with a registered Beldex Name Service (BNS) nam
 ```
 *(Alternatively, returns ethAddress: null with 200 OK if name exists but no ETH address is set)*
 
+**Response (503):** `{ "message": "BNS lookup is temporarily unavailable", "code": "BNS_UNAVAILABLE" }`
+when the BNS node cannot be reached (this is not "name not found").
+
 **Response (404 Not Found):**
 ```json
 {
@@ -246,6 +294,10 @@ Get token balances across supported chains for a given address.
   ]
 }
 ```
+If some chains could not be queried the response also carries
+`"failedChains": ["binance"]` — rows for those chains are missing, not zero.
+`400` for an invalid address; `502` (`BALANCE_UPSTREAM_FAILED`) when every
+chain failed.
 
 ---
 

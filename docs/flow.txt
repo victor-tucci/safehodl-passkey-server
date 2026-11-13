@@ -1,0 +1,19 @@
+// /auth
+//   ├── POST /signup
+//   ├── POST /login
+
+// /tokens
+//   ├── GET /:symbol
+//   ├── GET /
+
+// /networks
+//   ├── GET /:network/gas-token
+//   ├── GET /gas-tokens
+
+// /security
+//   ├── GET /spam-tokens
+
+app.use('/auth', authRouter);
+app.use('/tokens', tokenRouter);
+app.use('/networks', networkRouter);
+app.use('/security', securityRouter);

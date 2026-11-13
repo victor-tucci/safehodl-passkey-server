@@ -1,12 +1,15 @@
 import express from 'express';
 import { resolveBnsName } from '../services/bnsService.js';
-import { logger } from '../utils/logger.js';
+import { badRequest, sendError } from '../utils/errors.js';
+import { isValidBnsName } from '../utils/validators.js';
 
 const router = express.Router();
 
 router.get('/:name', async (req, res) => {
     try {
         const { name } = req.params;
+        if (!isValidBnsName(name)) throw badRequest('Invalid BNS name');
+
         const bnsData = await resolveBnsName(name);
 
         if (bnsData == null)
@@ -20,8 +23,7 @@ router.get('/:name', async (req, res) => {
             return res.status(200).json({ ethAddress: null, message: 'ETH address not configured for this BNS name' });
         }
     } catch (error) {
-        logger.error("Error in BNS route: " + error.message);
-        return res.status(500).json({ message: 'Internal server error' });
+        return sendError(res, error, 'BNS lookup');
     }
 });
 

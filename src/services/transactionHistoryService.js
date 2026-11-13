@@ -48,6 +48,9 @@ const TRANSFER_CATEGORIES = ['external', 'erc20'];
 // Matches the previous history volume: 100 per direction, two directions per chain.
 const MAX_TRANSFERS_PER_DIRECTION = '0x64'; // 100
 
+// Without a timeout a stalled upstream holds the client request open forever.
+const RPC_TIMEOUT_MS = 15_000;
+
 const toNumber = (value) => {
     if (typeof value === 'number') return value;
     if (typeof value === 'string' && value !== '') {
@@ -68,6 +71,7 @@ const alchemyRpc = async (network, method, params) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+            signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
         });
 
         if (!res.ok) {
@@ -100,6 +104,7 @@ const alchemyBatch = async (network, calls) => {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(calls.map((call, index) => ({ jsonrpc: '2.0', id: index, ...call }))),
+            signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
         });
 
         if (!res.ok) {

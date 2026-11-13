@@ -1,5 +1,6 @@
 import pool from '../config/db.js';
 import { logger } from '../utils/logger.js';
+import { ensureColumns } from '../utils/schemaHelpers.js';
 
 // Native transfers have no log index. NULL cannot be used as the sentinel:
 // MySQL treats NULLs as distinct within a UNIQUE index, so (chain, tx, NULL)
@@ -15,6 +16,41 @@ export async function ensureNotificationSchema() {
     if (schemaChecked) return;
 
     try {
+        // Fresh installs: without this the UPDATE below fails on a missing
+        // table and aborts startup. Requires the users table (FK).
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                chain_id INT NOT NULL,
+                type ENUM('receive', 'send_success', 'send_failed') NOT NULL,
+                token_symbol VARCHAR(20) NOT NULL,
+                token_contract_address VARCHAR(42),
+                amount VARCHAR(78) NOT NULL,
+                from_address VARCHAR(42),
+                to_address VARCHAR(42),
+                tx_hash VARCHAR(66),
+                log_index INT NULL,
+                title VARCHAR(255) NOT NULL,
+                body TEXT NOT NULL,
+                is_read TINYINT(1) DEFAULT 0,
+                delivery_status VARCHAR(20) DEFAULT 'pending',
+                push_ticket_id VARCHAR(255),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id),
+                INDEX idx_notifications_user (user_id, created_at),
+                INDEX idx_notifications_tx (chain_id, tx_hash)
+            )
+        `);
+
+        await ensureColumns('notifications', {
+            token_contract_address: 'VARCHAR(42)',
+            log_index: 'INT NULL',
+            is_read: 'TINYINT(1) DEFAULT 0',
+            delivery_status: "VARCHAR(20) DEFAULT 'pending'",
+            push_ticket_id: 'VARCHAR(255)',
+        });
+
         // Existing native rows were written with NULL before the sentinel
         // existed; normalise them or the unique index cannot be created
         // meaningfully.
@@ -92,16 +128,15 @@ export async function insertNotification({
     }
 }
 
+// Best effort by design: a failed status update must not turn an already-sent
+// push into an error (and a webhook redelivery).
 export async function updateDeliveryStatus(notificationId, status, pushTicketId = null) {
-    const connection = await pool.getConnection();
     try {
-        await connection.execute(
+        await pool.execute(
             'UPDATE notifications SET delivery_status = ?, push_ticket_id = ? WHERE id = ?',
-            [status, pushTicketId, notificationId]
+            [status, pushTicketId ?? null, notificationId]
         );
     } catch (error) {
         logger.error('Failed to update delivery status: ' + error.message);
-    } finally {
-        connection.release();
     }
 }

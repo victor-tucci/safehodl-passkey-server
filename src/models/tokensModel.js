@@ -1,5 +1,6 @@
 import { logger } from '../utils/logger.js';
 import pool from '../config/db.js';
+import { ensureColumns, ensureUniqueIndex } from '../utils/schemaHelpers.js';
 
 
 
@@ -43,10 +44,37 @@ export async function ensureTokensSchema() {
         for (const query of tables) {
             await connection.execute(query);
         }
+        // Back-fill columns on tables created from an older schema.
+        const addedTokenColumns = await ensureColumns('tokens', {
+            coingecko_id: 'VARCHAR(255) NULL',
+            image_url: 'VARCHAR(255)',
+            updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+        });
+        if (addedTokenColumns.includes('coingecko_id')) {
+            await ensureUniqueIndex('tokens', 'uniq_tokens_coingecko_id', '`coingecko_id`');
+        }
+        await ensureColumns('tokens_live_stats', {
+            market_cap: 'DECIMAL(20, 2) DEFAULT 0',
+            volume_24h: 'DECIMAL(20, 2) DEFAULT 0',
+            price_change_24h: 'DOUBLE DEFAULT 0',
+            market_cap_change_24h: 'DOUBLE DEFAULT 0',
+            volume_change_24h: 'DOUBLE DEFAULT 0',
+            chart_data_24h: 'TEXT',
+            updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+        });
+        await ensureColumns('tokens_metadata', {
+            description: 'TEXT',
+            website: 'VARCHAR(255)',
+            twitter: 'VARCHAR(255)',
+            explorer: 'VARCHAR(255)',
+            updated_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP',
+        });
+
         logger.info('Checked/Created all token tables');
         schemaChecked = true;
     } catch (error) {
         logger.error('Error ensuring database schema: ' + error.message);
+        throw error;
     } finally {
         connection.release();
     }
@@ -119,6 +147,7 @@ export async function storeCoinPrices(prices) {
     } catch (error) {
 
         logger.error('Error storing bulk coin prices and stats: ' + error.message);
+        throw error;
 
     } finally {
 
@@ -135,7 +164,7 @@ export async function getSymbolsFromDB() {
         return rows;
     } catch (error) {
         logger.error('Error fetching symbols:' + error.message);
-        return [];
+        throw error;
     } finally {
         connection.release();
     }
@@ -160,7 +189,7 @@ export async function getPricesAndLogosFromDB(tokenList) {
         return rows;
     } catch (error) {
         logger.error('Error fetching prices and logos:' + error.message);
-        return [];
+        throw error;
     }
 };
 
@@ -181,7 +210,7 @@ export async function getCoinDetails(symbol) {
         return rows[0] || null;
     } catch (error) {
         logger.error('Error fetching coin details:' + error.message);
-        return null;
+        throw error;
     } finally {
         connection.release();
     }
@@ -228,7 +257,7 @@ export async function getCoinsWithIdsFromDB() {
         }));
     } catch (error) {
         logger.error('Error fetching coin list with ids from DB: ' + error.message);
-        return [];
+        throw error;
     } finally {
         connection.release();
     }
