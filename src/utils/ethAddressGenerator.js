@@ -10,7 +10,7 @@ const SALT = 21
 const SECP256R1_VERIFIER = "0xaFadeEdE03b38E629f1353A955b2F9ACDa0adef1";
 const SAFEHODL_FACTORY = "0x7259A0AB40178E45E22F072E59423838f30985a4";
 
-const ethereumChain = chains.find(c => c.name === "ethereum");
+const ethereumChain = chains.find(c => c.name === "binance");
 
 export const generateEthAddress = async (pubkeyX, pubkeyY) => {
 
