@@ -1,39 +1,14 @@
 import { getUsersWithoutWallet, setWalletAddressIfEmpty } from '../models/usersModel.js';
-import { generateEthAddress, checkFactoryDeployment, factoryInfo } from '../utils/ethAddressGenerator.js';
+import { generateEthAddress } from '../utils/ethAddressGenerator.js';
 import { isValidAddress } from '../utils/validators.js';
 import { logger } from '../utils/logger.js';
 
 const BATCH_SIZE = 200;
 const DUPLICATE_ENTRY = 'ER_DUP_ENTRY';
-// The same failure for every user means a setup problem (wrong contract
-// address, RPC down), not a problem with those users — stop instead of
+// The same failure for every user means a setup problem (RPC down, bad
+// config), not a problem with those users — stop instead of
 // spending one RPC call and one error line per row.
 const MAX_CONSECUTIVE_FAILURES = 5;
-
-// Verifies the factory contract exists on the chain addresses are derived
-// on. Returns false (after logging why) when deriving cannot work.
-async function factoryIsUsable() {
-    const { factory, derivationChain } = factoryInfo;
-    const deployedOn = await checkFactoryDeployment();
-    const status = deployedOn[derivationChain];
-
-    if (status === true) return true;
-
-    if (status === null) {
-        logger.error(`[WALLET-BACKFILL] Could not reach the ${derivationChain} RPC — check API_KEY / network. Skipping`);
-        return false;
-    }
-
-    const elsewhere = Object.entries(deployedOn).filter(([, ok]) => ok === true).map(([name]) => name);
-    logger.error(
-        `[WALLET-BACKFILL] No contract at factory ${factory} on "${derivationChain}" — wallet addresses cannot be derived. ` +
-        (elsewhere.length > 0
-            ? `It IS deployed on: ${elsewhere.join(', ')}. generateEthAddress() must use that chain's RPC.`
-            : 'It is not deployed on any configured chain either. Check SAFEHODL_FACTORY in src/utils/ethAddressGenerator.js and the RPC URLs in src/utils/chainList.js.') +
-        ' Skipping'
-    );
-    return false;
-}
 
 /**
  * Fills users.walletAddress for every row where it is empty.
@@ -56,8 +31,6 @@ export async function backfillWalletAddresses({ batchSize = BATCH_SIZE } = {}) {
         logger.warn('[WALLET-BACKFILL] API_KEY (Infura) is not set — cannot derive wallet addresses, skipping');
         return summary;
     }
-
-    if (!(await factoryIsUsable())) return summary;
 
     let consecutiveFailures = 0;
 
@@ -110,8 +83,7 @@ export async function backfillWalletAddresses({ batchSize = BATCH_SIZE } = {}) {
                 if (error?.code !== DUPLICATE_ENTRY && ++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
                     logger.error(
                         `[WALLET-BACKFILL] ${MAX_CONSECUTIVE_FAILURES} users failed in a row — stopping. ` +
-                        `Verifier ${factoryInfo.verifier} / factory ${factoryInfo.factory} on "${factoryInfo.derivationChain}" ` +
-                        'are probably wrong for this chain. Remaining users are retried on the next start.'
+                        'Remaining users are retried on the next start.'
                     );
                     return summary;
                 }
