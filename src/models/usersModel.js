@@ -79,6 +79,32 @@ export const deleteBnsName = async (rawId) => {
     );
 };
 
+// Users whose walletAddress is still empty, paged by id (startup back-fill).
+export const getUsersWithoutWallet = async (afterId = 0, limit = 200) => {
+    const [rows] = await pool.query(
+        `SELECT id, pubkeyX, pubkeyY
+         FROM users
+         WHERE (walletAddress IS NULL OR walletAddress = '') AND id > ?
+         ORDER BY id
+         LIMIT ?`,
+        [Number(afterId) || 0, Number(limit) || 200]
+    );
+    return rows;
+};
+
+// Writes the address only when the row is still empty, so an address stored
+// by a registration in the meantime is never overwritten. alchemySynced is
+// reset so the reconciliation pushes the new address to the webhooks.
+export const setWalletAddressIfEmpty = async (id, walletAddress) => {
+    const [result] = await pool.query(
+        `UPDATE users
+         SET walletAddress = ?, alchemySynced = 0
+         WHERE id = ? AND (walletAddress IS NULL OR walletAddress = '')`,
+        [walletAddress, id]
+    );
+    return result.affectedRows > 0;
+};
+
 // Case-insensitive lookup: EVM addresses can be mixed-case (EIP-55) but
 // incoming webhooks/payloads often send lowercase.  LOWER() trades a small
 // index-scan penalty for correctness.

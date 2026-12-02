@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 import { fetchCoinMarkets, fetchStableMetadata } from './coinsService.js';
 import { updatePriceHistoryForRange } from './priceHistoryService.js';
 import { syncUnsyncedAddressesToWebhooks } from './alchemySyncService.js';
+import { backfillWalletAddresses } from './walletBackfillService.js';
 
 const runningJobs = {
     market: false,
@@ -164,6 +165,15 @@ function startCronJobs() {
  */
 export async function startBackgroundJobs() {
     logger.info('Starting initial startup sync...');
+
+    // Fill walletAddress for users that have none, deriving it from their
+    // passkey public key. Must run before the Alchemy sync below so the new
+    // addresses are pushed to the webhooks in this same startup.
+    try {
+        await backfillWalletAddresses();
+    } catch (error) {
+        logger.error('Wallet address back-fill failed: ' + (error.stack || error.message));
+    }
 
     // Bulk-push every existing user wallet into the Alchemy webhook(s)
     // once, then let the hourly cron keep it reconciled. This is the
