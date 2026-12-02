@@ -7,8 +7,8 @@ import chains from './chainList.js';
 
 const SALT = 21
 
-const SECP256R1_VERIFIER = "0x8999C00F8ca1DB25c86260fdd77889fb9b2CEcaf";
-const SAFEHODL_FACTORY = "0x0cA86987e13568500BCC4238a9d6F8988BAF6A86";
+const SECP256R1_VERIFIER = "0xaFadeEdE03b38E629f1353A955b2F9ACDa0adef1";
+const SAFEHODL_FACTORY = "0x7259A0AB40178E45E22F072E59423838f30985a4";
 
 const ethereumChain = chains.find(c => c.name === "ethereum");
 
