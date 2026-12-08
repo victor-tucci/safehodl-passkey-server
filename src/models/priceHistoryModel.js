@@ -50,6 +50,28 @@ export async function upsertPriceHistory(symbol, rangeType, chartData) {
     }
 }
 
+// Returns the stored chart_data string for one symbol/range, or null.
+export async function getPriceHistory(symbol, rangeType) {
+    const [rows] = await pool.query(
+        `SELECT chart_data FROM token_price_history WHERE symbol = ? AND range_type = ?`,
+        [symbol.toUpperCase(), rangeType]
+    );
+    return rows.length > 0 ? rows[0].chart_data : null;
+}
+
+// Copies 1Y into ALL for every symbol that has no ALL row yet, so the ALL
+// chart is populated right away instead of after the next 1Y cron run.
+// Existing ALL rows are never touched. Returns the number of rows seeded.
+export async function seedAllFromOneYear() {
+    const [result] = await pool.query(
+        `INSERT IGNORE INTO token_price_history (symbol, range_type, chart_data)
+         SELECT symbol, 'ALL', chart_data
+         FROM token_price_history
+         WHERE range_type = '1Y'`
+    );
+    return result.affectedRows;
+}
+
 // Fetch only requested ranges to reduce database and network load.
 export async function getAllPriceHistories(symbol, rangeTypes = null) {
     logger.debug(() => `Fetching price histories for ${symbol} (${rangeTypes ? rangeTypes.join(',') : 'all ranges'})`);

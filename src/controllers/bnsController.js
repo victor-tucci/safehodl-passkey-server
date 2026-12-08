@@ -2,7 +2,7 @@ import { updateBnsName, deleteBnsName, findUserByRawId } from '../models/usersMo
 import { resolveBnsName } from '../services/bnsService.js';
 import { generateEthAddress } from '../utils/ethAddressGenerator.js';
 import { AppError, badRequest, sendError } from '../utils/errors.js';
-import { isValidRawId, isValidBnsName, isValidAddress } from '../utils/validators.js';
+import { isValidRawId, isValidBnsName, isValidAddress, toPubkeyHex } from '../utils/validators.js';
 import { logger } from '../utils/logger.js';
 
 // Every failure carries the same shape — { bnsVerified: false, bnsName,
@@ -57,8 +57,11 @@ export const validateBnsName = async (req, res) => {
         }
 
         // 5. Derive this user's wallet from their passkey public key (RPC call).
-        const pubkeyXHex = "0x" + user.pubkeyX.toString('hex'); // Converts Buffer to hex string
-        const pubkeyYHex = "0x" + user.pubkeyY.toString('hex');
+        const pubkeyXHex = toPubkeyHex(user.pubkeyX);
+        const pubkeyYHex = toPubkeyHex(user.pubkeyY);
+        if (!pubkeyXHex || !pubkeyYHex) {
+            throw bnsFailure(503, bnsName, 'Unable to verify BNS name right now, please retry', 'WALLET_DERIVATION_UNAVAILABLE');
+        }
 
         let ethAddress;
         try {

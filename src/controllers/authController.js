@@ -5,7 +5,7 @@ import { generateEthAddress } from '../utils/ethAddressGenerator.js';
 import { config } from '../config/env.js';
 import { badRequest, unauthorized, unavailable, AppError, sendError } from '../utils/errors.js';
 import {
-    isValidRawId, isValidName, isValidAddress, isValidExpoPushToken, parsePubkeyCoordinate,
+    isValidRawId, isValidName, isValidAddress, isValidExpoPushToken, parsePubkeyCoordinate, toPubkeyHex,
 } from '../utils/validators.js';
 import { logger } from '../utils/logger.js';
 
@@ -128,8 +128,12 @@ export const login = async (req, res) => {
             throw unauthorized('Passkey assertion required', { code: 'ASSERTION_REQUIRED' });
         }
 
-        const pubkeyXHex = "0x" + user.pubkeyX.toString('hex');
-        const pubkeyYHex = "0x" + user.pubkeyY.toString('hex');
+        const pubkeyXHex = toPubkeyHex(user.pubkeyX);
+        const pubkeyYHex = toPubkeyHex(user.pubkeyY);
+        if (!pubkeyXHex || !pubkeyYHex) {
+            logger.error(`[LOGIN] Invalid stored pubkey coordinates for rawId=${user.rawId}`);
+            throw unavailable('Unable to complete login right now, please retry');
+        }
 
         logger.info(`Login: rawId=${user.rawId} walletAddress=${user.walletAddress} verified=${Boolean(session)}`);
 

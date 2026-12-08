@@ -1,14 +1,16 @@
 import { queuedGet } from './apiQueueService.js';
 import { logger } from '../utils/logger.js';
-import { upsertPriceHistory, getAllPriceHistories } from '../models/priceHistoryModel.js';
+import { upsertPriceHistory, getAllPriceHistories, getPriceHistory } from '../models/priceHistoryModel.js';
 import { getCoinsWithIdsFromDB } from '../models/tokensModel.js';
+import { mergeAllHistory } from '../utils/priceHistoryMerge.js';
 
 const RANGE_CONFIG = {
     '1D': { days: 1, label: '1D' },
     '1W': { days: 7, label: '1W' },
     '1M': { days: 30, label: '1M' },
     '1Y': { days: 365, label: '1Y' },
-    'ALL': { days: 'max', label: 'ALL' },
+    // No 'ALL' entry: CoinGecko's public API rejects days=max (>365 days).
+    // ALL is built from successive 1Y fetches, see mergeIntoAllHistory().
 };
 
 async function getCoinListWithIds() {
@@ -20,15 +22,116 @@ async function getCoinListWithIds() {
     }
 }
 
-async function fetchMarketChart(coinId, days) {
-    const response = await queuedGet(`https://api.coingecko.com/api/v3/coins/${coinId}/market_chart`, {
-        params: {
-            vs_currency: 'usd',
-            days: days,
-        },
-        timeout: 15000,
-    });
-    return JSON.stringify(response.data.prices);
+export async function fetchMarketChart(coinId, days) {
+    const url = `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart`;
+    const startedAt = Date.now();
+    logger.info('[PriceHistory][CoinGecko] Request ' + JSON.stringify({
+        coinId,
+        url,
+        queryParams: { vs_currency: 'usd', days },
+        daysIsMax: String(days).toLowerCase() === 'max',
+        requestedAt: new Date(startedAt).toISOString(),
+    }));
+    try {
+        const response = await queuedGet(url, {
+            params: {
+                vs_currency: 'usd',
+                days: days,
+            },
+            timeout: 15000,
+        });
+
+        const responseTimeMs = Date.now() - startedAt;
+        const prices = Array.isArray(response?.data?.prices) ? response.data.prices : [];
+        const first = prices[0];
+        const last = prices[prices.length - 1];
+        logger.info('[PriceHistory][CoinGecko] Response ' + JSON.stringify({
+            coinId,
+            url,
+            days,
+            status: response?.status,
+            statusText: response?.statusText,
+            rateLimited: response?.status === 429,
+            retryAfter: response?.headers?.['retry-after'] ?? null,
+            responseTimeMs,
+            bodyKeys: response?.data && typeof response.data === 'object' ? Object.keys(response.data) : null,
+            pricePointCount: prices.length,
+            firstTimestamp: Array.isArray(first) ? first[0] : null,
+            firstTimestampISO: Array.isArray(first) && Number.isFinite(first[0]) ? new Date(first[0]).toISOString() : null,
+            lastTimestamp: Array.isArray(last) ? last[0] : null,
+            lastTimestampISO: Array.isArray(last) && Number.isFinite(last[0]) ? new Date(last[0]).toISOString() : null,
+            firstPrice: Array.isArray(first) ? first[1] : null,
+            lastPrice: Array.isArray(last) ? last[1] : null,
+        }));
+
+        if (prices.length === 0) {
+            logger.warn('[PriceHistory][CoinGecko] Empty prices array ' + JSON.stringify({
+                coinId,
+                url,
+                days,
+                status: response?.status,
+                responseBodyPreview: JSON.stringify(response?.data ?? null).slice(0, 1000),
+            }));
+        }
+
+        if (String(days).toLowerCase() === 'max') {
+            logger.warn('[PriceHistory][CoinGecko] days=max requested; CoinGecko public API rejects ranges >365 days. ' +
+                'ALL history should be built from successive 1Y fetches (see mergeIntoAllHistory).');
+        }
+
+        return JSON.stringify(prices);
+    } catch (error) {
+        const responseTimeMs = Date.now() - startedAt;
+        const status = error?.response?.status;
+        const isTimeout = error?.code === 'ECONNABORTED' || error?.code === 'ETIMEDOUT' || /timeout|timed out/i.test(String(error?.message));
+        logger.error('[PriceHistory][CoinGecko] Request failed ' + JSON.stringify({
+            coinId,
+            url,
+            days,
+            status: status ?? null,
+            rateLimited: status === 429,
+            retryAfter: error?.response?.headers?.['retry-after'] ?? null,
+            isTimeout,
+            code: error?.code ?? null,
+            responseTimeMs,
+            message: error?.message,
+            responseBodyPreview: error?.response?.data ? JSON.stringify(error.response.data).slice(0, 1000) : null,
+        }));
+        throw error;
+    }
+}
+
+// Merge a fresh 1Y series into the stored ALL series so ALL keeps growing
+// beyond 365 days. Failures are logged and don't fail the 1Y update.
+async function mergeIntoAllHistory(symbol, oneYearJson) {
+    try {
+        const existing = await getPriceHistory(symbol, 'ALL');
+        const existingParsed = existing ? JSON.parse(existing) : [];
+        const freshParsed = JSON.parse(oneYearJson);
+        const merged = mergeAllHistory(existingParsed, freshParsed);
+        const first = merged[0];
+        const last = merged[merged.length - 1];
+        logger.info('[PriceHistory][ALL] Merge result ' + JSON.stringify({
+            symbol,
+            existingPointCount: Array.isArray(existingParsed) ? existingParsed.length : 0,
+            freshOneYearPointCount: Array.isArray(freshParsed) ? freshParsed.length : 0,
+            mergedPointCount: merged.length,
+            firstTimestamp: Array.isArray(first) ? first[0] : null,
+            firstTimestampISO: Array.isArray(first) && Number.isFinite(first[0]) ? new Date(first[0]).toISOString() : null,
+            lastTimestamp: Array.isArray(last) ? last[0] : null,
+            lastTimestampISO: Array.isArray(last) && Number.isFinite(last[0]) ? new Date(last[0]).toISOString() : null,
+            spanDays: Array.isArray(first) && Array.isArray(last) && Number.isFinite(first[0]) && Number.isFinite(last[0])
+                ? Math.round((last[0] - first[0]) / (1000 * 60 * 60 * 24))
+                : null,
+        }));
+        if (merged.length > 0) {
+            await upsertPriceHistory(symbol, 'ALL', JSON.stringify(merged));
+        } else {
+            logger.warn(`[PriceHistory][ALL] Merge produced no points for ${symbol}; existing ALL left unchanged`);
+        }
+    } catch (err) {
+        logger.error(`Failed to merge ALL history for ${symbol}: ${err.message}`);
+    }
 }
 
 export async function updatePriceHistoryForRange(rangeType) {
@@ -52,6 +155,9 @@ export async function updatePriceHistoryForRange(rangeType) {
             try {
                 const chartData = await fetchMarketChart(coin.id, config.days);
                 await upsertPriceHistory(coin.symbol, rangeType, chartData);
+                if (rangeType === '1Y') {
+                    await mergeIntoAllHistory(coin.symbol, chartData);
+                }
                 successCount++;
             } catch (err) {
                 logger.error(`Failed ${rangeType} chart for ${coin.id}: ${err.message}`);

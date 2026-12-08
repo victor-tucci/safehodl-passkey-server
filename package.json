@@ -8,9 +8,11 @@
     "test": "node --test test/*.test.js",
     "start": "node src/server.js",
     "sync:alchemy": "node scripts/sync-alchemy-webhooks.js",
+    "history:force": "node scripts/force-price-history.js",
     "test:alchemy": "node --test test/alchemySync.test.js",
     "test:history": "node --test test/transactionHistory.test.js",
-    "test:security": "node --test test/security.test.js"
+    "test:security": "node --test test/security.test.js",
+    "test:notifications": "node --test test/tokenNotifications.test.js"
   },
   "keywords": [],
   "author": "",

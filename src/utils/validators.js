@@ -24,6 +24,16 @@ export function parsePubkeyCoordinate(value) {
     return Buffer.from(hex, 'hex');
 }
 
+// Stored coordinates are BLOBs on some deployments and 0x-prefixed text on
+// others. Always emit exactly one prefix so callers never see 0x0x....
+export function toPubkeyHex(value) {
+    const hex = Buffer.isBuffer(value)
+        ? value.toString('hex')
+        : isString(value) ? value.replace(/^(0x)+/i, '') : '';
+    if (!/^[a-fA-F0-9]{64}$/.test(hex)) return null;
+    return `0x${hex.toLowerCase()}`;
+}
+
 export const isValidBnsName = (value) =>
     isString(value) && /^[a-z0-9][a-z0-9-]{0,63}(\.bdx)?$/i.test(value);
 

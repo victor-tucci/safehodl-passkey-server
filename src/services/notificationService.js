@@ -1,5 +1,6 @@
 import axios from 'axios';
 import {insertNotification, updateDeliveryStatus,} from '../models/notificationModel.js';
+import { isTokenNotificationMuted } from '../models/tokenNotificationModel.js';
 import pool from '../config/db.js';
 import { retryWithBackoff } from '../utils/retryHelper.js';
 import { logger } from '../utils/logger.js';
@@ -118,6 +119,17 @@ export async function sendReceiveNotification({
     if (duplicate) {
         logger.info(`[WEBHOOK] Duplicate skipped by unique index: chain=${chainId} tx=${txHash} log=${logIndex}`);
         return { notificationId: null, delivered: false, duplicate: true };
+    }
+
+    // The user turned this token's bell off on the Token Details screen. The
+    // event is still recorded (status 'muted'), so it is never pushed later —
+    // turning the bell back on resumes pushes for new transfers only. If the
+    // preference cannot be read the error propagates and nothing is sent: a
+    // push the user may have switched off is not sent on a guess.
+    if (await isTokenNotificationMuted(userId, chainId, tokenContractAddress)) {
+        await updateDeliveryStatus(notificationId, 'muted');
+        logger.info(`[WEBHOOK] Push muted by user ${userId} for ${tokenSymbol} on chain ${chainId}`);
+        return { notificationId, delivered: false, muted: true };
     }
 
     const pushToken = await getExpoPushToken(userId);

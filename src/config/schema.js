@@ -5,6 +5,7 @@ import { ensureFeedbackSchema } from '../models/feedbackModel.js';
 import { ensureNotificationSchema } from '../models/notificationModel.js';
 import { ensureSupportedTokensSchema } from '../models/supportedTokensModel.js';
 import { ensureGasTokensSchema } from '../models/gasTokensmodel.js';
+import { ensureTokenNotificationSchema } from '../models/tokenNotificationModel.js';
 import { logger } from '../utils/logger.js';
 
 // Creates/migrates every table the server owns, in dependency order:
@@ -19,6 +20,7 @@ export async function ensureSchemas() {
     await ensurePriceHistorySchema();
     await ensureFeedbackSchema();
     await ensureNotificationSchema();
+    await ensureTokenNotificationSchema();
     await ensureSupportedTokensSchema();
     await ensureGasTokensSchema();
     logger.info('Database schema ensured');

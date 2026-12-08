@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { logger } from '../utils/logger.js';
 import { fetchCoinMarkets, fetchStableMetadata } from './coinsService.js';
 import { updatePriceHistoryForRange } from './priceHistoryService.js';
+import { seedAllFromOneYear } from '../models/priceHistoryModel.js';
 import { syncUnsyncedAddressesToWebhooks } from './alchemySyncService.js';
 import { backfillWalletAddresses } from './walletBackfillService.js';
 
@@ -13,7 +14,6 @@ const runningJobs = {
     '1W': false,
     '1M': false,
     '1Y': false,
-    'ALL': false,
 };
 
 async function safeFetchCoinMarkets() {
@@ -141,11 +141,18 @@ function startCronJobs() {
     // 1M every 12 hours
     register('0 */12 * * *', 'safeUpdatePriceHistory(1M)', () => safeUpdatePriceHistory('1M'));
 
-    // 1Y every 2 AM
+    // 1Y every 2 AM (also extends the ALL series; ALL has no fetch of its own
+    // because CoinGecko's public API rejects days=max)
     register('0 2 * * *', 'safeUpdatePriceHistory(1Y)', () => safeUpdatePriceHistory('1Y'));
+}
 
-    // ALL every Sunday at 3 AM
-    register('0 3 * * 0', 'safeUpdatePriceHistory(ALL)', () => safeUpdatePriceHistory('ALL'));
+async function safeSeedAllHistory() {
+    try {
+        const seeded = await seedAllFromOneYear();
+        if (seeded > 0) logger.info(`Seeded ALL price history from 1Y for ${seeded} symbols`);
+    } catch (error) {
+        logger.error('seedAllFromOneYear error: ' + error.message);
+    }
 }
 
 /**
@@ -157,7 +164,7 @@ function startCronJobs() {
  *  1. Alchemy reconciliation + first market fetch — short, and what the API
  *     needs to be useful.
  *  2. Cron jobs. Previously they were only registered after the full backfill
- *     below, which takes hours on CoinGecko's rate limit (250 coins x 5 ranges
+ *     below, which takes hours on CoinGecko's rate limit (250 coins x 4 ranges
  *     at one request per 4s) — so prices and the hourly Alchemy reconciliation
  *     did not refresh for hours after every restart. The per-job runningJobs
  *     guards stop a cron tick from overlapping the backfill of the same job.
@@ -182,6 +189,9 @@ export async function startBackgroundJobs() {
 
     await safeFetchCoinMarkets();
 
+    // Fill missing ALL rows from stored 1Y data (DB only, no API calls).
+    await safeSeedAllHistory();
+
     startCronJobs();
 
     // Small delay to avoid API burst
@@ -193,7 +203,6 @@ export async function startBackgroundJobs() {
         () => safeUpdatePriceHistory('1W'),
         () => safeUpdatePriceHistory('1M'),
         () => safeUpdatePriceHistory('1Y'),
-        () => safeUpdatePriceHistory('ALL'),
     ];
     for (const step of backfill) {
         if (stopping) return;

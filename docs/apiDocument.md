@@ -23,6 +23,8 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
 | **GET** | `/api/bns-lookup/:name` | Resolve BNS name to ETH address |
 | **POST** | `/api/auth/validate-bns-name` | Validate and link BNS name to user |
 | **POST** | `/api/auth/remove-bns-name` | Remove BNS name from user |
+| **POST** | `/api/auth/token-notifications` | List tokens whose notifications are off (protected) |
+| **POST** | `/api/auth/token-notification` | Turn one token's notifications on or off (protected) |
 | **GET** | `/api/transactions/:address` | Get on-chain transaction history for a wallet |
 | **GET** | `/api/transactions/detail/:hash` | Get fee/gas details for one transaction |
 
@@ -56,7 +58,8 @@ Base URL: `<host>:<port>` (Default: `http://localhost:4000`)
    (seconds). A rejected assertion returns `401` with code `INVALID_ASSERTION`.
 3. Send `Authorization: Bearer <token>` on the protected endpoints:
    `/api/auth/register-push-token`, `/api/auth/validate-bns-name`,
-   `/api/auth/remove-bns-name`, `/api/feedback/submit`. The token must belong
+   `/api/auth/remove-bns-name`, `/api/auth/token-notifications`,
+   `/api/auth/token-notification`, `/api/feedback/submit`. The token must belong
    to the `rawId` in the body (`rawId` may be omitted when a token is sent).
 
 `AUTH_REQUIRED=false` (default): steps 1–3 are optional and the legacy
@@ -197,6 +200,63 @@ Unlink and remove the BNS name associated with a user.
   "message": "Invalid credentials"
 }
 ```
+
+---
+
+### Token Notifications (bell on Token Details)
+Receive notifications are **on** for every token by default. The server stores
+only the tokens a user turned off, and checks that list before every push: a
+transfer of a muted token is still recorded in `notifications` (with
+`delivery_status = 'muted'`) but no push is sent, and it is never pushed later.
+Turning the bell back on resumes pushes for new transfers. A token is
+identified by its `network` (`ethereum`/`sepolia`, `binance`/`bsc`) and
+`tokenAddress` (the ERC-20 contract; `""` or omitted for the native coin).
+
+#### List muted tokens
+**Endpoint:** `POST /api/auth/token-notifications` (protected)
+
+**Request Body:**
+```json
+{ "rawId": "Credential_ID_String" }
+```
+
+**Response (200 OK):**
+```json
+{
+  "mutedTokens": [
+    { "chainId": 11155111, "tokenAddress": "" },
+    { "chainId": 97, "tokenAddress": "0xabcdef0123456789abcdef0123456789abcdef01" }
+  ]
+}
+```
+
+#### Turn one token on or off
+**Endpoint:** `POST /api/auth/token-notification` (protected)
+
+**Request Body:**
+```json
+{
+  "rawId": "Credential_ID_String",
+  "network": "binance",
+  "tokenAddress": "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
+  "enabled": false
+}
+```
+
+**Response (200 OK)** — the state now stored. Idempotent: repeating a request
+changes nothing and never creates duplicate rows.
+```json
+{
+  "chainId": 97,
+  "tokenAddress": "0xabcdef0123456789abcdef0123456789abcdef01",
+  "enabled": false
+}
+```
+
+**Errors:** `400` invalid `rawId`, unsupported `network`, malformed
+`tokenAddress`, non-boolean `enabled`, or more than 500 muted tokens
+(`code: MUTED_TOKEN_LIMIT`) · `403` token belongs to another user · `404`
+unknown `rawId`.
 
 ## BNS Lookups (`/api/bns-lookup`)
 
