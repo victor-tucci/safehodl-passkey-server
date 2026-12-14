@@ -116,7 +116,7 @@ export async function storeCoinPrices(prices) {
             price.volume_24h,
             price.price_change_24h,
             price.market_cap_change_24h || 0,
-            price.volume_change_24h || 0,
+            null, // volume_change_24h: set by the 1D chart job (updateVolumeChange24h), not here
             price.chart_data
         ]);
 
@@ -137,7 +137,7 @@ export async function storeCoinPrices(prices) {
                 volume_24h = VALUES(volume_24h),
                 price_change_24h = VALUES(price_change_24h),
                 market_cap_change_24h = VALUES(market_cap_change_24h),
-                volume_change_24h = VALUES(volume_change_24h),
+                -- volume_change_24h is owned by the 1D chart job; don't overwrite it here.
                 chart_data_24h = VALUES(chart_data_24h),
                 updated_at = CURRENT_TIMESTAMP
         `;
@@ -244,6 +244,33 @@ export async function storeCoinMetadata(metadata) {
     } catch (error) {
         logger.error('Error storing coin metadata:' + error.message);
     }
+}
+
+// 24h volume change, computed by the 1D price-history job from CoinGecko's
+// market_chart `total_volumes` series. null = not enough data.
+export async function updateVolumeChange24h(symbol, volumeChange) {
+    await pool.query(
+        'UPDATE tokens_live_stats SET volume_change_24h = ? WHERE symbol = ?',
+        [volumeChange, String(symbol).toUpperCase()]
+    );
+}
+
+// Coins the app can actually show: native coins of the supported chains plus
+// active rows of supported_tokens (the same sources GET /balances uses), so
+// charts are only fetched for tokens a wallet can hold.
+export async function getWalletCoinsWithIdsFromDB(nativeSymbols = []) {
+    const natives = nativeSymbols.map(s => String(s).toUpperCase());
+    const [rows] = await pool.query(
+        `SELECT t.coingecko_id AS id, t.symbol
+         FROM tokens t
+         WHERE t.coingecko_id IS NOT NULL
+           AND (
+               UPPER(t.symbol) IN (SELECT UPPER(symbol) FROM supported_tokens WHERE is_active = 1)
+               ${natives.length > 0 ? 'OR UPPER(t.symbol) IN (?)' : ''}
+           )`,
+        natives.length > 0 ? [natives] : []
+    );
+    return rows.map(row => ({ id: row.id, symbol: row.symbol.toUpperCase() }));
 }
 
 export async function getCoinsWithIdsFromDB() {

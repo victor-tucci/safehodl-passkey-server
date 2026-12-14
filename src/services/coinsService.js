@@ -20,10 +20,11 @@ export async function fetchCoinMarkets() {
             const sparkline = coin.sparkline_in_7d?.price || [];
             const pricesArray = sparkline.length > 24 ? sparkline.slice(-24) : sparkline;
 
-            const priceChange = coin.price_change_percentage_24h || 0;
-            const volumeChange = priceChange !== 0
-                ? priceChange * 1.35 + (Math.sin(coin.market_cap) * 1.5)
-                : (Math.cos(coin.total_volume) * 2.5);
+            // CoinGecko sends null when it has no 24h change. Store that as NULL
+            // so the app can show "no data" instead of a made-up "0.00%".
+            const priceChangePct = Number.isFinite(coin.price_change_percentage_24h)
+                ? coin.price_change_percentage_24h
+                : null;
 
             return {
                 coingecko_id: coin.id,
@@ -33,9 +34,8 @@ export async function fetchCoinMarkets() {
                 image: coin.image,
                 market_cap: coin.market_cap || 0,
                 volume_24h: coin.total_volume || 0,
-                price_change_24h: priceChange,
+                price_change_24h: priceChangePct, // percent (price_change_percentage_24h), or null
                 market_cap_change_24h: coin.market_cap_change_percentage_24h || 0,
-                volume_change_24h: volumeChange,
                 chart_data: JSON.stringify(pricesArray)
             };
         });

@@ -1,7 +1,13 @@
 import { queuedGet } from './apiQueueService.js';
 import { logger } from '../utils/logger.js';
 import { upsertPriceHistory, getAllPriceHistories, getPriceHistory } from '../models/priceHistoryModel.js';
-import { getCoinsWithIdsFromDB } from '../models/tokensModel.js';
+import {
+    getCoinsWithIdsFromDB,
+    getWalletCoinsWithIdsFromDB,
+    updateVolumeChange24h,
+} from '../models/tokensModel.js';
+import chains from '../utils/chainList.js';
+import { computeVolumeChange24h } from '../utils/volumeChange.js';
 import { mergeAllHistory } from '../utils/priceHistoryMerge.js';
 
 const RANGE_CONFIG = {
@@ -13,7 +19,18 @@ const RANGE_CONFIG = {
     // ALL is built from successive 1Y fetches, see mergeIntoAllHistory().
 };
 
+// Charts are only shown for tokens a wallet can hold (native coins + active
+// supported_tokens), so only those are fetched: ~1 CoinGecko call per wallet
+// token per run instead of one per coin in `tokens` (~250). If that list comes
+// back empty or fails, fall back to every coin so charts never go missing.
 async function getCoinListWithIds() {
+    try {
+        const walletCoins = await getWalletCoinsWithIdsFromDB(chains.map(c => c.symbol));
+        if (walletCoins.length > 0) return walletCoins;
+        logger.warn('No wallet coins matched the tokens table; fetching charts for all coins');
+    } catch (err) {
+        logger.error('Failed to get wallet coin list, fetching charts for all coins: ' + err.message);
+    }
     try {
         return await getCoinsWithIdsFromDB();
     } catch (err) {
@@ -22,7 +39,7 @@ async function getCoinListWithIds() {
     }
 }
 
-export async function fetchMarketChart(coinId, days) {
+async function requestMarketChart(coinId, days) {
     const url = `https://api.coingecko.com/api/v3/coins/${coinId}/market_chart`;
     const startedAt = Date.now();
     logger.info('[PriceHistory][CoinGecko] Request ' + JSON.stringify({
@@ -79,7 +96,8 @@ export async function fetchMarketChart(coinId, days) {
                 'ALL history should be built from successive 1Y fetches (see mergeIntoAllHistory).');
         }
 
-        return JSON.stringify(prices);
+        const totalVolumes = Array.isArray(response?.data?.total_volumes) ? response.data.total_volumes : [];
+        return { prices, totalVolumes };
     } catch (error) {
         const responseTimeMs = Date.now() - startedAt;
         const status = error?.response?.status;
@@ -99,6 +117,12 @@ export async function fetchMarketChart(coinId, days) {
         }));
         throw error;
     }
+}
+
+// Price series as a JSON string (the stored chart_data format).
+export async function fetchMarketChart(coinId, days) {
+    const { prices } = await requestMarketChart(coinId, days);
+    return JSON.stringify(prices);
 }
 
 // Merge a fresh 1Y series into the stored ALL series so ALL keeps growing
@@ -153,8 +177,18 @@ export async function updatePriceHistoryForRange(rangeType) {
         for (let i = 0; i < coins.length; i++) {
             const coin = coins[i];
             try {
-                const chartData = await fetchMarketChart(coin.id, config.days);
+                const { prices, totalVolumes } = await requestMarketChart(coin.id, config.days);
+                const chartData = JSON.stringify(prices);
                 await upsertPriceHistory(coin.symbol, rangeType, chartData);
+                if (rangeType === '1D') {
+                    // Same response carries the 24h volume series: no extra API call.
+                    // A failure here must not fail the chart update.
+                    try {
+                        await updateVolumeChange24h(coin.symbol, computeVolumeChange24h(totalVolumes));
+                    } catch (err) {
+                        logger.error(`Failed to store volume change for ${coin.symbol}: ${err.message}`);
+                    }
+                }
                 if (rangeType === '1Y') {
                     await mergeIntoAllHistory(coin.symbol, chartData);
                 }
